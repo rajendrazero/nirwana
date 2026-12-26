@@ -8,6 +8,7 @@ import {
   eventRevisionMetadataSchema,
   eventSchema,
   literaryRevisionMetadataSchema,
+  literarySubmissionSchema,
   literaryWorkSchema,
   reportRevisionMetadataSchema,
   reportSchema,
@@ -72,7 +73,7 @@ async function insertSubmission(
   }
 
   if (kind === 'literary') {
-    const input = await readValidated(event, literaryWorkSchema)
+    const input = await readValidated(event, literarySubmissionSchema)
     const work = await client.query('SELECT work_type FROM work_details WHERE content_id=$1', [id])
     if (!work.rows[0]) throw createError({ statusCode: 404, statusMessage: 'NOT_FOUND' })
     if (work.rows[0].work_type !== input.workType) {
@@ -81,7 +82,7 @@ async function insertSubmission(
     await client.query(
       `INSERT INTO content_revisions(content_id,revision_no,title,summary,body,state)
        VALUES($1,$2,$3,$4,$5,'waiting')`,
-      [id, revisionNo, input.title, input.synopsis, input.body]
+      [id, revisionNo, input.title, input.synopsis, input.workType === 'novel' ? '' : input.body]
     )
     await client.query(
       `INSERT INTO content_revision_metadata(content_id,revision_no,metadata)
@@ -273,7 +274,7 @@ export async function createLiteraryWork(event: H3Event) {
     await client.query(
       `INSERT INTO content_revisions(content_id, revision_no, title, summary, body, state)
        VALUES($1,1,$2,$3,$4,'draft')`,
-      [content.rows[0].id, input.title, input.synopsis, input.body]
+      [content.rows[0].id, input.title, input.synopsis, input.workType === 'novel' ? '' : input.body]
     )
 
     if (input.workType === 'novel') {
@@ -281,7 +282,7 @@ export async function createLiteraryWork(event: H3Event) {
       await client.query(
         `INSERT INTO chapter_revisions(content_id, chapter_no, revision_no, title, body, state)
          VALUES($1,1,1,$2,$3,'draft')`,
-        [content.rows[0].id, 'Bab 1', input.body]
+        [content.rows[0].id, input.chapterTitle, input.body]
       )
     }
 

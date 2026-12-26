@@ -201,16 +201,38 @@ export const discussionSchema = z.object({
   body: z.string().trim().min(20).max(5000)
 })
 
-export const literaryWorkSchema = z.object({
+const literaryWorkFields = {
   workType: z.enum(['novel', 'cerpen', 'puisi', 'lainnya']),
   title: z.string().trim().min(5).max(150),
   synopsis: z.string().trim().min(20).max(500),
-  body: z.string().trim().max(50_000),
   contentWarning: z.string().trim().max(100).optional()
+}
+
+export const literaryWorkSchema = z.object({
+  ...literaryWorkFields,
+  body: z.string().trim().max(50_000),
+  chapterTitle: z.string().trim().min(1).max(150).optional()
 }).refine((value) => {
+  if (value.workType === 'novel') return Boolean(value.chapterTitle) && value.body.length >= 100
   if (value.workType === 'puisi') return value.body.length >= 10 && value.body.length <= 10_000
   return value.body.length >= 100 && value.body.length <= 50_000
+}, { message: 'Isi karya atau bab pertama tidak memenuhi batas panjang' })
+
+export const literarySubmissionSchema = z.object({
+  ...literaryWorkFields,
+  body: z.string().trim().max(50_000).optional()
+}).refine((value) => {
+  if (value.workType === 'novel') return value.body === undefined || value.body.length <= 50_000
+  if (value.workType === 'puisi') return Boolean(value.body && value.body.length >= 10 && value.body.length <= 10_000)
+  return Boolean(value.body && value.body.length >= 100 && value.body.length <= 50_000)
 }, { message: 'Isi karya tidak memenuhi batas panjang' })
+
+export const chapterSchema = z.object({
+  title: z.string().trim().min(1).max(150),
+  body: z.string().trim().min(100).max(50_000)
+})
+
+export const chapterReviewSchema = reviewSchema
 
 export const literaryRevisionMetadataSchema = z.object({
   workType: z.enum(['novel', 'cerpen', 'puisi', 'lainnya']),

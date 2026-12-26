@@ -128,6 +128,8 @@ try {
       ('ACCESS_DENIED','security'), ('PROFILE_UPDATE','account'), ('SETTING_CHANGE','system'),
       ('ADDRESS_UPDATE','security'), ('ADDRESS_WITHDRAW','security'),
       ('CONTENT_CREATE','content'), ('CONTENT_SUBMIT','content'), ('CONTENT_REVIEW','content'),
+      ('CHAPTER_CREATE','content'), ('CHAPTER_UPDATE','content'),
+      ('CHAPTER_SUBMIT','content'), ('CHAPTER_REVIEW','content'),
       ('CONTENT_DELETE','content'), ('COMMENT_CREATE','interaction'), ('COMMENT_DELETE','interaction'),
       ('DISCUSSION_CREATE','interaction'), ('POLL_CREATE','interaction'), ('POLL_VOTE','interaction'),
       ('COLLAB_CREATE','content'), ('EVENT_CREATE','content'), ('REPORT_CREATE','content'),

@@ -840,6 +840,211 @@ test('moderation reports, authorization, takedowns, audit, and comments work end
       assert.equal(savedReport.rows[0].summary, reportSummary)
     })
 
+    await t.test('novel chapters have independent drafts, reviews, and published versions', async () => {
+      const chapterOwnerId = await createUser('chapter_owner')
+      const chapterReviewerId = await createUser('chapter_reviewer')
+      const noPermissionId = await createUser('chapter_no_permission')
+      await client.query(
+        `INSERT INTO user_permissions(user_id,code) VALUES
+          ($1,'SEN-01'),($1,'SEN-02'),($1,'SEN-06'),($2,'SEN-06')`,
+        [chapterOwnerId, chapterReviewerId]
+      )
+
+      const novelInput = {
+        workType: 'novel',
+        title: 'The Separate Chapter Novel',
+        synopsis: 'A novel synopsis that meets the minimum required character length.',
+        chapterTitle: 'The First Dawn',
+        body: 'A'.repeat(120)
+      }
+      const missingChapterTitle = await request('/api/literary', {
+        method: 'POST',
+        user: 'chapter_owner',
+        body: { ...novelInput, chapterTitle: undefined }
+      })
+      assert.equal(missingChapterTitle.status, 422)
+
+      const created = await request('/api/literary', {
+        method: 'POST',
+        user: 'chapter_owner',
+        body: novelInput
+      })
+      assert.equal(created.status, 200, JSON.stringify(created.body))
+      const novelId = Number(created.body.data.id)
+      const storedDraft = await client.query(
+        `SELECT r.body AS work_body,chapter.title,chapter.body AS chapter_body,chapter.state
+         FROM content_revisions r
+         JOIN chapter_revisions chapter ON chapter.content_id=r.content_id
+         WHERE r.content_id=$1 AND r.revision_no=1 AND chapter.revision_no=1`,
+        [novelId]
+      )
+      assert.equal(storedDraft.rows[0].work_body, '')
+      assert.equal(storedDraft.rows[0].title, novelInput.chapterTitle)
+      assert.equal(storedDraft.rows[0].chapter_body, novelInput.body)
+      assert.equal(storedDraft.rows[0].state, 'draft')
+
+      const ownerView = await request(`/api/contents/${novelId}/mine`, { user: 'chapter_owner' })
+      assert.equal(ownerView.status, 200, JSON.stringify(ownerView.body))
+      assert.equal(ownerView.body.data.chapters.length, 1)
+      assert.equal(ownerView.body.data.chapters[0].title, novelInput.chapterTitle)
+      const foreignView = await request(`/api/contents/${novelId}/mine`, { user: 'chapter_reviewer' })
+      assert.equal(foreignView.status, 404)
+
+      const invalidChapter = await request(`/api/contents/${novelId}/chapters`, {
+        method: 'POST',
+        user: 'chapter_owner',
+        body: { title: '', body: 'Too short' }
+      })
+      assert.equal(invalidChapter.status, 422)
+
+      const firstSubmit = await request(`/api/contents/${novelId}/chapters/1/submit`, {
+        method: 'POST',
+        user: 'chapter_owner'
+      })
+      assert.equal(firstSubmit.status, 200, JSON.stringify(firstSubmit.body))
+      const deniedQueue = await request('/api/contents/pending-chapters', { user: 'chapter_no_permission' })
+      assert.equal(deniedQueue.status, 403)
+      const chapterQueue = await request('/api/contents/pending-chapters', { user: 'chapter_reviewer' })
+      assert.equal(chapterQueue.status, 200, JSON.stringify(chapterQueue.body))
+      assert.equal(chapterQueue.body.data.some((item) => Number(item.contentId) === novelId), true)
+
+      const selfReview = await request(`/api/contents/${novelId}/chapters/1/review`, {
+        method: 'POST',
+        user: 'chapter_owner',
+        body: { revisionNo: firstSubmit.body.data.revisionNo, approved: true }
+      })
+      assert.equal(selfReview.status, 403)
+      const firstRejection = await request(`/api/contents/${novelId}/chapters/1/review`, {
+        method: 'POST',
+        user: 'chapter_reviewer',
+        body: { revisionNo: firstSubmit.body.data.revisionNo, approved: false, reason: 'Please clarify the opening scene.' }
+      })
+      assert.equal(firstRejection.status, 200, JSON.stringify(firstRejection.body))
+
+      const workSubmit = await request(`/api/contents/${novelId}/submit`, {
+        method: 'POST',
+        user: 'chapter_owner',
+        body: {
+          workType: 'novel',
+          title: novelInput.title,
+          synopsis: novelInput.synopsis
+        }
+      })
+      assert.equal(workSubmit.status, 200, JSON.stringify(workSubmit.body))
+      const workReview = await request(`/api/contents/${novelId}/review`, {
+        method: 'POST',
+        user: 'chapter_reviewer',
+        body: { revisionNo: workSubmit.body.data.revisionNo, approved: true }
+      })
+      assert.equal(workReview.status, 200, JSON.stringify(workReview.body))
+
+      const firstRevisionUpdate = await request(`/api/contents/${novelId}/chapters/1`, {
+        method: 'PUT',
+        user: 'chapter_owner',
+        body: { title: novelInput.chapterTitle, body: 'B'.repeat(140) }
+      })
+      assert.equal(firstRevisionUpdate.status, 200, JSON.stringify(firstRevisionUpdate.body))
+      const firstResubmit = await request(`/api/contents/${novelId}/chapters/1/submit`, {
+        method: 'POST',
+        user: 'chapter_owner'
+      })
+      assert.equal(firstResubmit.status, 200, JSON.stringify(firstResubmit.body))
+      const firstApproval = await request(`/api/contents/${novelId}/chapters/1/review`, {
+        method: 'POST',
+        user: 'chapter_reviewer',
+        body: { revisionNo: firstResubmit.body.data.revisionNo, approved: true }
+      })
+      assert.equal(firstApproval.status, 200, JSON.stringify(firstApproval.body))
+      const publicNovel = await request(`/api/contents/${novelId}`)
+      assert.equal(publicNovel.status, 200, JSON.stringify(publicNovel.body))
+      assert.equal(publicNovel.body.data.body, '')
+      assert.equal(publicNovel.body.data.chapters.length, 1)
+      assert.equal(publicNovel.body.data.chapters[0].body, 'B'.repeat(140))
+
+      const secondChapter = await request(`/api/contents/${novelId}/chapters`, {
+        method: 'POST',
+        user: 'chapter_owner',
+        body: { title: 'The Long Road', body: 'C'.repeat(130) }
+      })
+      assert.equal(secondChapter.status, 200, JSON.stringify(secondChapter.body))
+      assert.equal(secondChapter.body.data.chapterNo, 2)
+      const unauthorizedEdit = await request(`/api/contents/${novelId}/chapters/2`, {
+        method: 'PUT',
+        user: 'chapter_no_permission',
+        body: { title: 'Changed by another user', body: 'D'.repeat(120) }
+      })
+      assert.equal(unauthorizedEdit.status, 403)
+
+      const secondSubmit = await request(`/api/contents/${novelId}/chapters/2/submit`, {
+        method: 'POST',
+        user: 'chapter_owner'
+      })
+      assert.equal(secondSubmit.status, 200, JSON.stringify(secondSubmit.body))
+      const secondRejection = await request(`/api/contents/${novelId}/chapters/2/review`, {
+        method: 'POST',
+        user: 'chapter_reviewer',
+        body: { revisionNo: secondSubmit.body.data.revisionNo, approved: false, reason: 'Please add more context.' }
+      })
+      assert.equal(secondRejection.status, 200, JSON.stringify(secondRejection.body))
+      const afterRejection = await request(`/api/contents/${novelId}`)
+      assert.equal(afterRejection.body.data.chapters.length, 1)
+      assert.equal(afterRejection.body.data.chapters[0].body, 'B'.repeat(140))
+
+      const secondRevisionUpdate = await request(`/api/contents/${novelId}/chapters/2`, {
+        method: 'PUT',
+        user: 'chapter_owner',
+        body: { title: 'The Long Road Reworked', body: 'E'.repeat(150) }
+      })
+      assert.equal(secondRevisionUpdate.status, 200, JSON.stringify(secondRevisionUpdate.body))
+      const secondResubmit = await request(`/api/contents/${novelId}/chapters/2/submit`, {
+        method: 'POST',
+        user: 'chapter_owner'
+      })
+      assert.equal(secondResubmit.status, 200, JSON.stringify(secondResubmit.body))
+      const secondApproval = await request(`/api/contents/${novelId}/chapters/2/review`, {
+        method: 'POST',
+        user: 'chapter_reviewer',
+        body: { revisionNo: secondResubmit.body.data.revisionNo, approved: true }
+      })
+      assert.equal(secondApproval.status, 200, JSON.stringify(secondApproval.body))
+      const finalNovel = await request(`/api/contents/${novelId}`)
+      assert.equal(finalNovel.body.data.chapters.length, 2)
+      assert.equal(finalNovel.body.data.chapters[0].body, 'B'.repeat(140))
+      assert.equal(finalNovel.body.data.chapters[1].title, 'The Long Road Reworked')
+      assert.equal(finalNovel.body.data.chapters[1].body, 'E'.repeat(150))
+
+      const takedownChapter = await request(`/api/contents/${novelId}/chapters`, {
+        method: 'POST',
+        user: 'chapter_owner',
+        body: { title: 'The Hidden Road', body: 'F'.repeat(120) }
+      })
+      assert.equal(takedownChapter.status, 200, JSON.stringify(takedownChapter.body))
+      const takedownSubmit = await request(
+        `/api/contents/${novelId}/chapters/${takedownChapter.body.data.chapterNo}/submit`,
+        { method: 'POST', user: 'chapter_owner' }
+      )
+      assert.equal(takedownSubmit.status, 200, JSON.stringify(takedownSubmit.body))
+      await client.query("UPDATE contents SET status='takedown' WHERE id=$1", [novelId])
+      const reviewTakenDownWork = await request(
+        `/api/contents/${novelId}/chapters/${takedownChapter.body.data.chapterNo}/review`,
+        {
+          method: 'POST',
+          user: 'chapter_reviewer',
+          body: { revisionNo: takedownSubmit.body.data.revisionNo, approved: true }
+        }
+      )
+      assert.equal(reviewTakenDownWork.status, 409)
+
+      const audit = await client.query(
+        `SELECT action_code,count(*)::int AS count
+         FROM audit_entries
+         WHERE target_type='chapter' AND target_id LIKE $1
+         GROUP BY action_code`,
+        [`${novelId}:%`]
+      )
+      assert.ok(audit.rows.some((row) => row.action_code === 'CHAPTER_REVIEW' && row.count >= 4))
+    })
+
     await t.test('topic scopes, hierarchy, uniqueness, references, and audit are enforced', async () => {
       const articleManagerId = await createUser('topic_article_manager')
       const discussionManagerId = await createUser('topic_discussion_manager')

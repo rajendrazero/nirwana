@@ -92,6 +92,13 @@
       "when": 1798313346486,
       "tag": "0012_fresh_carlie_cooper",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798314139772,
+      "tag": "0013_literary_chapter_workflows",
+      "breakpoints": true
     }
   ]
 }

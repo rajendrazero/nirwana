@@ -72,7 +72,7 @@ useSeoMeta({
     </section>
 
     <p v-if="content.contentWarning" role="note">Peringatan isi: {{ content.contentWarning }}</p>
-    <p>{{ content.body }}</p>
+    <p v-if="content.kind !== 'literary' || content.workType !== 'novel'">{{ content.body }}</p>
     <AbuseReportForm target-type="content" :target-id="content.id" />
 
     <section v-if="content.chapters.length" class="stack">

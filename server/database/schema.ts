@@ -343,7 +343,12 @@ export const chapterRevisions = pgTable('chapter_revisions', {
   body: text('body').notNull(),
   state: varchar('state', { length: 30 }).notNull()
 }, (table) => [
-  primaryKey({ columns: [table.contentId, table.chapterNo, table.revisionNo] })
+  primaryKey({ columns: [table.contentId, table.chapterNo, table.revisionNo] }),
+  foreignKey({
+    columns: [table.contentId, table.chapterNo],
+    foreignColumns: [chapters.contentId, chapters.chapterNo]
+  }).onDelete('cascade'),
+  index('chapter_revisions_state_idx').on(table.state)
 ])
 
 export const chapterReviews = pgTable('chapter_reviews', {
@@ -355,7 +360,11 @@ export const chapterReviews = pgTable('chapter_reviews', {
   reason: text('reason'),
   decidedAt: timestamp('decided_at', { withTimezone: true }).notNull().defaultNow()
 }, (table) => [
-  primaryKey({ columns: [table.contentId, table.chapterNo, table.revisionNo] })
+  primaryKey({ columns: [table.contentId, table.chapterNo, table.revisionNo] }),
+  foreignKey({
+    columns: [table.contentId, table.chapterNo, table.revisionNo],
+    foreignColumns: [chapterRevisions.contentId, chapterRevisions.chapterNo, chapterRevisions.revisionNo]
+  }).onDelete('cascade')
 ])
 
 export const pollDetails = pgTable('poll_details', {

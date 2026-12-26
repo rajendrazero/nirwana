@@ -26,14 +26,28 @@ interface PendingRevision {
   sources: string[]
 }
 
+interface PendingChapter {
+  contentId: number | string
+  chapterNo: number
+  revisionNo: number
+  title: string
+  body: string
+  workTitle: string
+  author: string
+}
+
 const api = useApi()
 const pending = ref<PendingContent[]>([])
+const pendingChapters = ref<PendingChapter[]>([])
 const selectedContent = ref<string | null>(null)
 const revision = ref<PendingRevision | null>(null)
 const reason = ref<Record<number, string>>({})
+const chapterReason = ref<Record<string, string>>({})
 const message = ref('')
+const chapterMessage = ref('')
 const successMessage = ref('')
 const loading = ref(false)
+const loadingChapters = ref(false)
 const loadingRevision = ref(false)
 const submitting = ref(false)
 
@@ -72,6 +86,24 @@ async function loadPending() {
     message.value = networkErrorMessage()
   } finally {
     loading.value = false
+  }
+}
+
+async function loadPendingChapters() {
+  loadingChapters.value = true
+  chapterMessage.value = ''
+  try {
+    const response = await api<PendingChapter[]>('/api/contents/pending-chapters')
+    if (!response.ok) {
+      chapterMessage.value = response.error.message
+      return
+    }
+    pendingChapters.value = response.data
+  } catch (error) {
+    console.error('Unable to load the chapter review queue', error)
+    chapterMessage.value = networkErrorMessage()
+  } finally {
+    loadingChapters.value = false
   }
 }
 
@@ -126,14 +158,51 @@ async function review(content: PendingContent, approved: boolean) {
   }
 }
 
-await loadPending()
+function chapterKey(chapter: PendingChapter) {
+  return `${chapter.contentId}:${chapter.chapterNo}:${chapter.revisionNo}`
+}
+
+async function reviewChapter(chapter: PendingChapter, approved: boolean) {
+  if (submitting.value) return
+  submitting.value = true
+  chapterMessage.value = ''
+  successMessage.value = ''
+  try {
+    const response = await api(
+      `/api/contents/${chapter.contentId}/chapters/${chapter.chapterNo}/review`,
+      {
+        method: 'POST',
+        body: {
+          revisionNo: chapter.revisionNo,
+          approved,
+          reason: approved ? undefined : chapterReason.value[chapterKey(chapter)]
+        }
+      }
+    )
+    if (!response.ok) {
+      chapterMessage.value = response.error.message
+      return
+    }
+    pendingChapters.value = pendingChapters.value.filter((item) => chapterKey(item) !== chapterKey(chapter))
+    delete chapterReason.value[chapterKey(chapter)]
+    successMessage.value = t('review.decisionSaved')
+  } catch (error) {
+    console.error('Unable to submit the chapter review decision', error)
+    chapterMessage.value = networkErrorMessage()
+  } finally {
+    submitting.value = false
+  }
+}
+
+await Promise.all([loadPending(), loadPendingChapters()])
 </script>
 
 <template>
   <section class="stack">
     <h1>{{ t('review.title') }}</h1>
     <p v-if="loading" aria-live="polite">{{ t('common.loading') }}</p>
-    <p v-else-if="pending.length === 0 && !message">{{ t('review.empty') }}</p>
+    <p v-if="loadingChapters" aria-live="polite">{{ t('common.loading') }}</p>
+    <p v-else-if="pending.length === 0 && pendingChapters.length === 0 && !message && !chapterMessage">{{ t('review.empty') }}</p>
 
     <article v-for="content in pending" :key="contentKey(content)" class="stack">
       <h2>{{ content.title }}</h2>
@@ -197,9 +266,43 @@ await loadPending()
       </div>
     </article>
 
+    <section class="stack">
+      <h2>{{ t('review.chaptersTitle') }}</h2>
+      <p v-if="!loadingChapters && pendingChapters.length === 0 && !chapterMessage">{{ t('review.chaptersEmpty') }}</p>
+      <article v-for="chapter in pendingChapters" :key="chapterKey(chapter)" class="stack">
+        <h3>{{ chapter.workTitle }} — {{ t('review.chapterNumber', { number: chapter.chapterNo }) }}</h3>
+        <p>{{ t('review.author') }}: {{ chapter.author }}</p>
+        <h4>{{ chapter.title }}</h4>
+        <p class="review-body">{{ chapter.body }}</p>
+        <label>
+          {{ t('review.rejectionReason') }}
+          <textarea
+            v-model="chapterReason[chapterKey(chapter)]"
+            minlength="10"
+            maxlength="500"
+            :disabled="submitting"
+          />
+        </label>
+        <div>
+          <button type="button" :disabled="submitting" @click="reviewChapter(chapter, true)">
+            {{ t('review.approve') }}
+          </button>
+          <button
+            type="button"
+            :disabled="submitting || (chapterReason[chapterKey(chapter)] || '').trim().length < 10"
+            @click="reviewChapter(chapter, false)"
+          >
+            {{ t('review.reject') }}
+          </button>
+        </div>
+      </article>
+    </section>
+
     <p v-if="message" role="alert">{{ message }}</p>
+    <p v-if="chapterMessage" role="alert">{{ chapterMessage }}</p>
     <p v-if="successMessage" role="status">{{ successMessage }}</p>
     <button v-if="!loading" type="button" @click="loadPending">{{ t('moderation.refresh') }}</button>
+    <button v-if="!loadingChapters" type="button" @click="loadPendingChapters">{{ t('moderation.refresh') }}</button>
   </section>
 </template>
 
