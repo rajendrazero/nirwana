@@ -95,6 +95,37 @@ export const pollSchema = z.object({
   }, 'Batas waktu harus 1 jam sampai 90 hari')
 })
 
+export const collaborationSchema = z.object({
+  title: z.string().trim().min(5).max(150),
+  collabType: z.enum(['bantuan', 'kerjasama']),
+  description: z.string().trim().min(50).max(10_000),
+  organizer: z.string().trim().min(2).max(100),
+  publicContact: z.string().trim().max(254).refine((value) => {
+    return z.email().safeParse(value).success || /^\+?[0-9 -]{8,20}$/.test(value)
+  }, 'Kontak harus email atau nomor telepon'),
+  validUntil: z.iso.datetime().optional()
+})
+
+export const eventSchema = z.object({
+  title: z.string().trim().min(5).max(150),
+  description: z.string().trim().min(50).max(10_000),
+  startsAt: z.iso.datetime(),
+  endsAt: z.iso.datetime(),
+  mode: z.enum(['tatap_muka', 'daring', 'campuran']),
+  location: z.string().trim().max(200).optional(),
+  onlineUrl: z.url().refine((value) => value.startsWith('https://')).optional()
+}).refine((value) => Date.parse(value.endsAt) > Date.parse(value.startsAt), 'Waktu selesai harus setelah waktu mulai')
+  .refine((value) => value.mode !== 'tatap_muka' && value.mode !== 'campuran' || !!value.location?.trim(), 'Lokasi wajib untuk event tatap muka atau campuran')
+  .refine((value) => value.mode !== 'daring' && value.mode !== 'campuran' || !!value.onlineUrl, 'Tautan daring wajib untuk event daring atau campuran')
+
+export const reportSchema = z.object({
+  title: z.string().trim().min(5).max(150),
+  eventId: z.number().int().positive().optional(),
+  activityDate: z.iso.datetime().refine((value) => Date.parse(value) <= Date.now(), 'Tanggal kegiatan tidak boleh di masa depan'),
+  summary: z.string().trim().min(50).max(500),
+  body: z.string().trim().min(100).max(50_000)
+})
+
 export const voteSchema = z.object({
   optionNo: z.number().int().positive()
 })

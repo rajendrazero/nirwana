@@ -247,6 +247,29 @@ export const pollOptions = pgTable('poll_options', {
   primaryKey({ columns: [table.pollId, table.optionNo] })
 ])
 
+export const collabDetails = pgTable('collab_details', {
+  contentId: bigint('content_id', { mode: 'number' }).primaryKey().references(() => contents.id, { onDelete: 'cascade' }),
+  collabType: varchar('collab_type', { length: 30 }).notNull(),
+  organizer: varchar('organizer', { length: 100 }).notNull(),
+  publicContact: varchar('public_contact', { length: 254 }).notNull(),
+  validUntil: timestamp('valid_until', { withTimezone: true })
+})
+
+export const eventDetails = pgTable('event_details', {
+  contentId: bigint('content_id', { mode: 'number' }).primaryKey().references(() => contents.id, { onDelete: 'cascade' }),
+  startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
+  endsAt: timestamp('ends_at', { withTimezone: true }).notNull(),
+  mode: varchar('mode', { length: 20 }).notNull(),
+  location: varchar('location', { length: 200 }),
+  onlineUrl: text('online_url')
+})
+
+export const reportDetails = pgTable('report_details', {
+  contentId: bigint('content_id', { mode: 'number' }).primaryKey().references(() => contents.id, { onDelete: 'cascade' }),
+  eventId: bigint('event_id', { mode: 'number' }).references(() => eventDetails.contentId, { onDelete: 'set null' }),
+  activityDate: timestamp('activity_date', { withTimezone: true }).notNull()
+})
+
 export const votes = pgTable('votes', {
   pollId: bigint('poll_id', { mode: 'number' }).notNull().references(() => pollDetails.contentId, { onDelete: 'cascade' }),
   userId: bigint('user_id', { mode: 'number' }).notNull().references(() => users.id, { onDelete: 'cascade' }),

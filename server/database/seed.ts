@@ -69,7 +69,20 @@ try {
       ('VOT-03','vote','Hapus voting milik sendiri','Delete own vote',true,'editable'),
       ('VOT-04','vote','Takedown voting milik orang lain','Takedown others vote',false,'editable'),
       ('VOT-05','vote','Komentar voting','Comment on vote',true,'editable'),
-      ('VOT-06','vote','Bagikan voting','Share vote',true,'editable')
+      ('VOT-06','vote','Bagikan voting','Share vote',true,'editable'),
+      ('BKS-01','collab','Buat bantuan atau kerjasama','Create collaboration',false,'editable'),
+      ('BKS-02','collab','Publish atau takedown kerjasama','Publish or takedown collaboration',false,'editable'),
+      ('BKS-03','collab','Hapus kerjasama milik sendiri','Delete own collaboration',false,'editable'),
+      ('BKS-04','collab','Komentar kerjasama','Comment on collaboration',true,'editable'),
+      ('BKS-05','collab','Edit kerjasama milik sendiri','Edit own collaboration',false,'editable'),
+      ('EVT-01','event','Buat event','Create event',false,'editable'),
+      ('EVT-02','event','Edit event milik sendiri','Edit own event',false,'editable'),
+      ('EVT-03','event','Hapus event milik sendiri','Delete own event',false,'editable'),
+      ('EVT-04','event','Publish atau takedown event','Publish or takedown event',false,'editable'),
+      ('LAP-01','report','Buat laporan kegiatan','Create activity report',false,'editable'),
+      ('LAP-02','report','Edit laporan milik sendiri','Edit own activity report',false,'editable'),
+      ('LAP-03','report','Hapus laporan milik sendiri','Delete own activity report',false,'editable'),
+      ('LAP-04','report','Publish atau takedown laporan','Publish or takedown report',false,'editable')
     ON CONFLICT (code) DO UPDATE SET
       module = EXCLUDED.module,
       name_id = EXCLUDED.name_id,
