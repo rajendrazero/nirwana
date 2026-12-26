@@ -15,6 +15,28 @@ export default defineNuxtConfig({
   site: {
     url: process.env.NUXT_PUBLIC_SITE_URL || 'http://localhost:3000'
   },
+  app: {
+    head: {
+      link: [{ rel: 'manifest', href: '/manifest.webmanifest' }]
+    }
+  },
+  routeRules: {
+    '/masuk': { robots: false },
+    '/anggota': { robots: false },
+    '/pengaturan/**': { robots: false },
+    '/admin/**': { robots: false },
+    '/api/**': { robots: false }
+  },
+  pwa: {
+    registerType: 'autoUpdate',
+    manifest: false,
+    generateSW: {
+      navigateFallback: '/'
+    },
+    client: {
+      installPrompt: true
+    }
+  },
   runtimeConfig: {
     databaseUrl: '',
     dataKey: '',
@@ -25,6 +47,7 @@ export default defineNuxtConfig({
     }
   },
   nitro: {
+    errorHandler: './server/error-handler.ts',
     imports: { dirs: ['server/services'] },
     experimental: { tasks: true },
     scheduledTasks: {

@@ -1,0 +1,8 @@
+{
+  "common.loading": "Loading",
+  "common.empty": "No data yet",
+  "common.error": "Something went wrong",
+  "common.offline": "You are offline",
+  "auth.login": "Sign in",
+  "auth.logout": "Sign out"
+}

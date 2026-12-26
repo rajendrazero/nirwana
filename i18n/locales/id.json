@@ -1,0 +1,8 @@
+{
+  "common.loading": "Memuat",
+  "common.empty": "Belum ada data",
+  "common.error": "Terjadi gangguan",
+  "common.offline": "Anda sedang luring",
+  "auth.login": "Masuk",
+  "auth.logout": "Keluar"
+}

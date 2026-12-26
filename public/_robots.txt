@@ -1,2 +1,5 @@
-User-Agent: *
-Disallow:
+User-agent: *
+Allow: /
+Disallow: /masuk
+Disallow: /anggota
+Disallow: /admin/

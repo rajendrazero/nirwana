@@ -1,0 +1,11 @@
+{
+  "name": "NIRWANA",
+  "short_name": "NIRWANA",
+  "description": "Ruang membaca, menulis, dan berdiskusi.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0b1437",
+  "theme_color": "#ffb03a",
+  "icons": []
+}

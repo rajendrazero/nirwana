@@ -12,6 +12,7 @@ node_modules
 # Logs
 logs
 *.log
+*.dump
 
 # Misc
 .DS_Store
