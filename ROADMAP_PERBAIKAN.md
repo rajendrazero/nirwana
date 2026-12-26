@@ -1,0 +1,35 @@
+# Roadmap Perbaikan NIRWANA
+
+Backlog ini disusun dari audit kode terhadap spesifikasi final pada `.claude/skills/nirwana/references/`. Urutan mengikuti prioritas rilis; status diperbarui saat pekerjaan dan validasi selesai.
+
+| Prioritas | Pekerjaan | Status |
+|---|---|---|
+| P0 | Siapkan koneksi PostgreSQL dan verifikasi endpoint daftar publik | Selesai: koneksi database terverifikasi; daftar konten, event, kerjasama, laporan, voting, dan pencarian merespons 200. Smoke test ditambahkan. |
+| P0 | Tambahkan uji integrasi PostgreSQL untuk hak akses dan alur publikasi | Terblokir: memerlukan `TEST_DATABASE_URL` khusus yang terisolasi. Jangan membuat fixture atau mengubah database bersama/produksi. |
+| P1 | Implementasikan laporan pelanggaran dan antrean moderasi | Menunggu |
+| P1 | Lengkapi takedown konten dan komentar lintas modul | Menunggu |
+| P1 | Lengkapi panel izin dan level operator | Menunggu |
+| P1 | Tambahkan antarmuka log aktivitas admin, filter, ekspor, dan peringatan | Menunggu |
+| P1 | Lengkapi alur pengajuan dan review untuk semua jenis konten | Menunggu |
+| P1 | Implementasikan pengelolaan tema dan subtema | Menunggu |
+| P1 | Lengkapi alur bab novel dan review bab terpisah | Menunggu |
+| P1 | Lengkapi diskusi, komentar lintas modul, statistik, dan pembatasan laju | Menunggu |
+| P1 | Lengkapi pencarian dengan filter tema, urutan, dan saran hasil kosong | Menunggu |
+| P1 | Implementasikan unggahan aman, pemindaian malware, dan pembersihan metadata | Menunggu |
+| P1 | Verifikasi enkripsi draf end-to-end di perangkat dan kunci pemulihan | Menunggu |
+| P1 | Selaraskan penghapusan akun dengan ringkasan, ekspor, dan konfirmasi HAPUS/DELETE | Selesai |
+| P1 | Audit privasi anggota tetap, akses alamat, pencatatan, dan pencabutan persetujuan | Menunggu |
+| P2 | Lengkapi lokalisasi Indonesia dan Inggris untuk UI, validasi, galat, dan email | Menunggu |
+| P2 | Uji tema, aksesibilitas, keyboard, kontras, dan layout layar 360 px | Menunggu |
+| P2 | Tambahkan halaman profil publik yang hanya memuat data yang boleh dibuka | Menunggu |
+| P2 | Lengkapi SEO/GEO, metadata canonical, pratinjau berbagi, dan salin tautan | Menunggu |
+| P2 | Verifikasi backup, restore, rotasi, replay penghapusan, dan retensi log | Menunggu |
+| P2 | Verifikasi semua pemberitahuan email dan penanganan kegagalan/pengulangan | Menunggu |
+| P2 | Lengkapi kesiapan produksi: domain, pengirim email, kebijakan, dan konfigurasi build | Menunggu |
+| P2 | Jalankan validasi rilis Tahap 6: hak akses, keamanan, backup, SEO, dan PWA | Menunggu |
+
+## Aturan pengerjaan
+
+- Ikuti spesifikasi final di `.claude/skills/nirwana/references/`; perubahan yang bertentangan harus dikonfirmasi sebelum diterapkan.
+- Jangan menjalankan migrasi atau membuat data uji pada database bersama/produksi. Uji mutasi memerlukan database khusus.
+- Setiap perubahan harus melewati validasi yang relevan dan di-commit dengan Conventional Commit sesuai `README.md`.
