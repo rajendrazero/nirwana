@@ -65,6 +65,25 @@ test('halaman detail konten tersedia', async () => {
   assert.equal(response.status, 200)
 })
 
+test('daftar publik dan pencarian merespons dengan amplop data yang sah', async () => {
+  const paths = [
+    '/api/contents?kind=article',
+    '/api/events',
+    '/api/collaboration',
+    '/api/reports',
+    '/api/polls',
+    '/api/search?q=sample'
+  ]
+
+  for (const path of paths) {
+    const { response, body } = await get(path)
+    assert.equal(response.status, 200, path)
+    assert.equal(body.ok, true, path)
+    assert.ok(Array.isArray(body.data), path)
+    assert.ok(body.meta?.requestId, path)
+  }
+})
+
 test('login invalid mengembalikan 422', async () => {
   const { response, body } = await get('/api/auth/login', {
     method: 'POST',
