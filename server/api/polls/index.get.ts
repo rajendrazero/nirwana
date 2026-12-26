@@ -7,10 +7,10 @@ export default defineEventHandler((event) => defineApi(event, async () => {
        JOIN users u ON u.id = c.owner_id
        JOIN LATERAL (
          SELECT title, summary FROM content_revisions
-         WHERE content_id = c.id
+         WHERE content_id = c.id AND state = 'published'
          ORDER BY revision_no DESC LIMIT 1
        ) cr ON true
-      WHERE c.kind = 'poll' AND c.status = 'published'
+      WHERE c.kind = 'poll' AND c.status <> 'takedown'
       ORDER BY c.published_at DESC LIMIT 50`
   )
   return success(event, result.rows)

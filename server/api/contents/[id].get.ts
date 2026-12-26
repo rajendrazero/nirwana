@@ -53,7 +53,7 @@ export default defineEventHandler((event) => defineApi(event, async () => {
            ORDER BY cr.chapter_no,cr.revision_no DESC
          ) published
        ) ch ON true
-      WHERE c.id=$1 AND c.status='published'`,
+      WHERE c.id=$1 AND c.status <> 'takedown'`,
     [id]
   )
 

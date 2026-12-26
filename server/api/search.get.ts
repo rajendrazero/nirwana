@@ -19,7 +19,7 @@ export default defineEventHandler((event) => defineApi(event, async () => {
          WHERE content_id=c.id AND state='published'
          ORDER BY revision_no DESC LIMIT 1
        ) r ON true
-      WHERE c.status='published'
+      WHERE c.status <> 'takedown'
         AND ($1::text IS NULL OR c.kind=$1)
         AND (r.title ILIKE '%' || $2 || '%' OR r.summary ILIKE '%' || $2 || '%')
       ORDER BY c.published_at DESC

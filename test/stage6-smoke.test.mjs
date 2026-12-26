@@ -19,7 +19,7 @@ test('manifest PWA tersedia', async () => {
 })
 
 test('robots tidak membolehkan route private', async () => {
-  const { response, body } = await get('/_robots.txt')
+  const { response, body } = await get('/robots.txt?mockProductionEnv')
   assert.equal(response.status, 200)
   assert.match(body, /Disallow: \/admin\//)
   assert.match(body, /Disallow: \/anggota/)

@@ -62,7 +62,11 @@ export async function saveReportDetails(event: H3Event) {
       const linkedEvent = await client.query(
         `SELECT c.id FROM contents c
          JOIN event_details ed ON ed.content_id = c.id
-         WHERE c.id = $1 AND c.kind = 'event' AND c.status = 'published'`,
+         WHERE c.id = $1 AND c.kind = 'event' AND c.status <> 'takedown'
+           AND EXISTS (
+             SELECT 1 FROM content_revisions cr
+             WHERE cr.content_id = c.id AND cr.state = 'published'
+           )`,
         [input.eventId]
       )
       if (!linkedEvent.rows[0]) throw createError({ statusCode: 404, statusMessage: 'NOT_FOUND' })
