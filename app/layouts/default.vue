@@ -12,6 +12,7 @@ const { t } = useI18n()
       <NuxtLink to="/kerjasama">Kerjasama</NuxtLink>
       <NuxtLink to="/laporan">Laporan</NuxtLink>
       <NuxtLink to="/anggota">{{ t('nav.member') }}</NuxtLink>
+      <NuxtLink to="/admin/moderasi">{{ t('nav.moderation') }}</NuxtLink>
       <NuxtLink to="/admin/peta">{{ t('nav.map') }}</NuxtLink>
       <NuxtLink to="/pengaturan">{{ t('nav.settings') }}</NuxtLink>
       <NuxtLink to="/masuk">{{ t('nav.login') }}</NuxtLink>

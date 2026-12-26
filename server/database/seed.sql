@@ -49,7 +49,11 @@ INSERT INTO actions (code, category) VALUES
   ('ACCOUNT_DELETE','account'),
   ('PERMISSION_CHANGE','admin'),
   ('ADDRESS_OPEN','security'),
-  ('DATA_EXPORT','privacy')
+  ('DATA_EXPORT','privacy'),
+  ('CONTENT_REPORT','moderation'),
+  ('COMMENT_REPORT','moderation'),
+  ('MODERATION_DISMISS','moderation'),
+  ('MODERATION_TAKEDOWN','moderation')
 ON CONFLICT (code) DO UPDATE SET category = EXCLUDED.category;
 
 COMMIT;

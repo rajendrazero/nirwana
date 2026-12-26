@@ -13,10 +13,23 @@ export async function listComments(event: H3Event, contentId: number) {
        JOIN users u ON u.id = c.author_id
        LEFT JOIN root_comments rc ON rc.comment_id = c.id
        LEFT JOIN comment_replies cr ON cr.comment_id = c.id
-      WHERE rc.content_id = $1
+       JOIN contents content ON content.id=$1 AND content.status <> 'takedown'
+         AND (content.status='published' OR EXISTS (
+           SELECT 1 FROM content_revisions revision
+           WHERE revision.content_id=content.id AND revision.state='published'
+         ))
+      WHERE (rc.content_id = $1
          OR cr.parent_id IN (
            SELECT rr.comment_id FROM root_comments rr WHERE rr.content_id = $1
-         )
+         ))
+        AND NOT EXISTS (
+          SELECT 1 FROM comment_moderations moderation
+          WHERE moderation.comment_id=c.id AND moderation.action='takedown'
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM comment_moderations moderation
+          WHERE moderation.comment_id=cr.parent_id AND moderation.action='takedown'
+        )
       ORDER BY c.created_at ASC`,
     [contentId]
   )
@@ -29,12 +42,30 @@ export async function createComment(event: H3Event) {
   const input = await readValidated(event, commentSchema)
 
   return withTransaction(async (client) => {
-    const content = await client.query("SELECT status FROM contents WHERE id = $1 AND kind = 'article'", [input.contentId])
+    const content = await client.query(
+      `SELECT c.status
+       FROM contents c
+       WHERE c.id=$1 AND c.kind='article' AND c.status <> 'takedown'
+         AND (c.status='published' OR EXISTS (
+           SELECT 1 FROM content_revisions revision
+           WHERE revision.content_id=c.id AND revision.state='published'
+         ))`,
+      [input.contentId]
+    )
     if (!content.rows[0]) throw createError({ statusCode: 404, statusMessage: 'NOT_FOUND' })
     if (content.rows[0].status === 'takedown') throw createError({ statusCode: 409, statusMessage: 'CONFLICT' })
 
     if (input.parentId) {
-      const parent = await client.query('SELECT comment_id FROM root_comments WHERE comment_id = $1', [input.parentId])
+      const parent = await client.query(
+        `SELECT root.comment_id
+         FROM root_comments root
+         WHERE root.comment_id=$1 AND root.content_id=$2
+           AND NOT EXISTS (
+             SELECT 1 FROM comment_moderations moderation
+             WHERE moderation.comment_id=root.comment_id AND moderation.action='takedown'
+           )`,
+        [input.parentId, input.contentId]
+      )
       if (!parent.rows[0]) throw createError({ statusCode: 404, statusMessage: 'NOT_FOUND' })
       const replyParent = await client.query('SELECT 1 FROM comment_replies WHERE comment_id = $1', [input.parentId])
       if (replyParent.rows[0]) throw createError({ statusCode: 409, statusMessage: 'CONFLICT' })

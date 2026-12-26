@@ -64,7 +64,8 @@ export default defineNuxtConfig({
     imports: { dirs: ['server/services'] },
     experimental: { tasks: true },
     scheduledTasks: {
-      '0 3 * * *': ['retention']
+      '0 3 * * *': ['retention'],
+      '*/5 * * * *': ['moderation-notifications']
     }
   }
 })

@@ -243,6 +243,61 @@ export const commentReplies = pgTable('comment_replies', {
   parentId: bigint('parent_id', { mode: 'number' }).notNull().references(() => rootComments.commentId, { onDelete: 'cascade' })
 })
 
+export const contentReports = pgTable('content_reports', {
+  contentId: bigint('content_id', { mode: 'number' }).notNull().references(() => contents.id, { onDelete: 'cascade' }),
+  reporterId: bigint('reporter_id', { mode: 'number' }).notNull().references(() => users.id, { onDelete: 'cascade' }),
+  reason: varchar('reason', { length: 30 }).notNull(),
+  note: varchar('note', { length: 500 }),
+  status: varchar('status', { length: 20 }).notNull().default('pending')
+}, (table) => [
+  primaryKey({ columns: [table.contentId, table.reporterId] })
+])
+
+export const commentReports = pgTable('comment_reports', {
+  commentId: bigint('comment_id', { mode: 'number' }).notNull().references(() => comments.id, { onDelete: 'cascade' }),
+  reporterId: bigint('reporter_id', { mode: 'number' }).notNull().references(() => users.id, { onDelete: 'cascade' }),
+  reason: varchar('reason', { length: 30 }).notNull(),
+  note: varchar('note', { length: 500 }),
+  status: varchar('status', { length: 20 }).notNull().default('pending')
+}, (table) => [
+  primaryKey({ columns: [table.commentId, table.reporterId] })
+])
+
+export const contentModerations = pgTable('content_moderations', {
+  contentId: bigint('content_id', { mode: 'number' }).notNull().references(() => contents.id, { onDelete: 'cascade' }),
+  decidedAt: timestamp('decided_at', { withTimezone: true }).notNull().defaultNow(),
+  moderatorId: bigint('moderator_id', { mode: 'number' }).notNull().references(() => users.id),
+  action: varchar('action', { length: 20 }).notNull(),
+  reason: varchar('reason', { length: 500 })
+}, (table) => [
+  primaryKey({ columns: [table.contentId, table.decidedAt] })
+])
+
+export const commentModerations = pgTable('comment_moderations', {
+  commentId: bigint('comment_id', { mode: 'number' }).notNull().references(() => comments.id, { onDelete: 'cascade' }),
+  decidedAt: timestamp('decided_at', { withTimezone: true }).notNull().defaultNow(),
+  moderatorId: bigint('moderator_id', { mode: 'number' }).notNull().references(() => users.id),
+  action: varchar('action', { length: 20 }).notNull(),
+  reason: varchar('reason', { length: 500 })
+}, (table) => [
+  primaryKey({ columns: [table.commentId, table.decidedAt] })
+])
+
+export const moderationNotifications = pgTable('moderation_notifications', {
+  id: bigint('id', { mode: 'number' }).generatedAlwaysAsIdentity().primaryKey(),
+  userId: bigint('user_id', { mode: 'number' }).notNull().references(() => users.id, { onDelete: 'cascade' }),
+  targetType: varchar('target_type', { length: 20 }).notNull(),
+  targetId: bigint('target_id', { mode: 'number' }).notNull(),
+  reason: varchar('reason', { length: 500 }).notNull(),
+  attempts: integer('attempts').notNull().default(0),
+  nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).notNull().defaultNow(),
+  lastError: text('last_error'),
+  sentAt: timestamp('sent_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+}, (table) => [
+  index('moderation_notifications_pending').on(table.nextAttemptAt, table.sentAt)
+])
+
 export const workDetails = pgTable('work_details', {
   contentId: bigint('content_id', { mode: 'number' }).primaryKey().references(() => contents.id, { onDelete: 'cascade' }),
   workType: varchar('work_type', { length: 30 }).notNull(),

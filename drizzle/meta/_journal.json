@@ -50,6 +50,20 @@
       "when": 1798304274212,
       "tag": "0006_awesome_komodo",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798308399534,
+      "tag": "0007_moderation_reports",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798308655095,
+      "tag": "0008_moderation_notifications",
+      "breakpoints": true
     }
   ]
 }

@@ -66,6 +66,7 @@ useSeoMeta({
       <article v-for="comment in comments" :key="comment.id">
         <strong>{{ comment.author }}</strong>
         <p>{{ comment.body }}</p>
+        <AbuseReportForm target-type="comment" :target-id="comment.id" />
       </article>
 
       <form class="stack" @submit.prevent="submitComment">

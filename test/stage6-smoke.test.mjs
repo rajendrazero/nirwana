@@ -130,6 +130,24 @@ test('endpoint ekspor data menolak sesi anonim', async () => {
   assert.equal(body.ok, false)
 })
 
+test('endpoint moderasi menolak sesi anonim', async () => {
+  const requests = [
+    ['/api/moderation/reports', 'POST'],
+    ['/api/admin/moderation', 'GET'],
+    ['/api/admin/moderation/content/1', 'POST']
+  ]
+
+  for (const [path, method] of requests) {
+    const { response, body } = await get(path, {
+      method,
+      headers: { 'content-type': 'application/json' },
+      body: method === 'POST' ? JSON.stringify({}) : undefined
+    })
+    assert.equal(response.status, 401, path)
+    assert.equal(body.ok, false, path)
+  }
+})
+
 test('TOTP 6-digit dapat dibuat dan diverifikasi', () => {
   const secret = generateSecret()
   const token = generateSync({ secret, period: 30, digits: 6 })

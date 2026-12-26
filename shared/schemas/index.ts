@@ -188,3 +188,19 @@ export const commentSchema = z.object({
   body: z.string().trim().min(1).max(2000),
   parentId: z.number().int().positive().optional()
 })
+
+export const abuseReportSchema = z.object({
+  targetType: z.enum(['content', 'comment']),
+  targetId: z.number().int().positive(),
+  reason: z.enum(['spam', 'hate', 'harassment', 'pornography', 'plagiarism', 'personal_data', 'other']),
+  note: z.string().trim().max(500).optional()
+}).refine((value) => value.reason !== 'other' || !!value.note, {
+  message: 'Penjelasan wajib untuk alasan lainnya'
+})
+
+export const moderationDecisionSchema = z.object({
+  action: z.enum(['dismiss', 'takedown']),
+  reason: z.string().trim().min(10).max(500).optional()
+}).refine((value) => value.action !== 'takedown' || !!value.reason, {
+  message: 'Alasan 10 sampai 500 karakter wajib untuk penurunan konten'
+})

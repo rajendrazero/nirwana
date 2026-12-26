@@ -1,6 +1,6 @@
 import type { H3Event } from 'h3'
-import { randomBytes } from 'node:crypto'
 import { addressSchema } from '../../shared/schemas/index'
+import { writeAuditEntry } from '../utils/audit'
 
 export async function saveAddress(event: H3Event) {
   const auth = requireAuth(event)
@@ -104,17 +104,7 @@ export async function openMemberAddress(event: H3Event) {
     )
     if (!address.rows[0]) throw createError({ statusCode: 404, statusMessage: 'NOT_FOUND' })
 
-    const prev = await client.query('SELECT entry_hash FROM audit_chain ORDER BY seq DESC LIMIT 1')
-    const chain = await client.query(
-      `INSERT INTO audit_chain(entry_hash, prev_hash)
-       VALUES($1,$2) RETURNING seq`,
-      [randomBytes(32).toString('base64'), prev.rows[0]?.entry_hash || null]
-    )
-    await client.query(
-      `INSERT INTO audit_entries(seq, at, actor_ref, action_code, target_type, target_id, success)
-       VALUES($1,now(),$2,'ADDRESS_OPEN','address',$3,true)`,
-      [chain.rows[0].seq, newActorRef(), String(userId)]
-    )
+    await writeAuditEntry(event, client, auth.user.id, 'ADDRESS_OPEN', 'address', userId)
 
     const row = address.rows[0]
     const decode = (value: string | null) => value ? decryptSensitive(Buffer.from(value, 'base64')) : null

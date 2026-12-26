@@ -116,7 +116,9 @@ try {
     INSERT INTO actions (code, category) VALUES
       ('AUTH_REGISTER','auth'), ('AUTH_LOGIN','auth'), ('AUTH_LOGOUT','auth'),
       ('ACCOUNT_DELETE','account'), ('PERMISSION_CHANGE','admin'),
-      ('ADDRESS_OPEN','security'), ('DATA_EXPORT','privacy')
+      ('ADDRESS_OPEN','security'), ('DATA_EXPORT','privacy'),
+      ('CONTENT_REPORT','moderation'), ('COMMENT_REPORT','moderation'),
+      ('MODERATION_DISMISS','moderation'), ('MODERATION_TAKEDOWN','moderation')
     ON CONFLICT (code) DO UPDATE SET category = EXCLUDED.category
   `)
   await client.query('COMMIT')
