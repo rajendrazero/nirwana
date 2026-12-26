@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { generateSecret, generateSync, verifySync } from 'otplib'
 
 const baseUrl = process.env.TEST_BASE_URL || 'http://localhost:3000'
 
@@ -43,6 +44,14 @@ test('route tanpa sesi mengembalikan 401', async () => {
   const { response, body } = await get('/api/auth/me')
   assert.equal(response.status, 401)
   assert.equal(body.ok, false)
+})
+
+test('TOTP 6-digit dapat dibuat dan diverifikasi', () => {
+  const secret = generateSecret()
+  const token = generateSync({ secret, period: 30, digits: 6 })
+  const result = verifySync({ secret, token, period: 30, digits: 6, epochTolerance: 30 })
+  assert.equal(/^\d{6}$/.test(token), true)
+  assert.equal(result.valid, true)
 })
 
 test('rute tidak dikenal mengembalikan 404', async () => {

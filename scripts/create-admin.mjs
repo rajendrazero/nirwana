@@ -14,7 +14,8 @@ const password = randomBytes(18).toString('base64url')
 const totpSecret = randomBytes(20)
 const iv = randomBytes(12)
 const cipher = createCipheriv('aes-256-gcm', dataKey, iv)
-const ciphertext = Buffer.concat([cipher.update(totpSecret), cipher.final(), cipher.getAuthTag()])
+const body = Buffer.concat([cipher.update(totpSecret), cipher.final()])
+const ciphertext = Buffer.concat([iv, cipher.getAuthTag(), body])
 
 const client = new pg.Client({
   connectionString: databaseUrl,

@@ -1,6 +1,7 @@
 import type { H3Event } from 'h3'
 import { createError, deleteCookie, getCookie, getHeader, setCookie } from 'h3'
 import { registerSchema, loginSchema } from '../../shared/schemas/index'
+import { verifyTotp } from '../utils/crypto'
 
 export async function registerAccount(event: H3Event) {
   const input = await readValidated(event, registerSchema)
@@ -70,6 +71,18 @@ export async function loginAccount(event: H3Event) {
 
   if (user.status !== 'active' && !user.is_admin) {
     throw createError({ statusCode: 403, statusMessage: 'FORBIDDEN' })
+  }
+
+  const totp = await useDatabase().query(
+    'SELECT secret_enc FROM user_totp WHERE user_id = $1 AND enabled_at IS NOT NULL',
+    [user.id]
+  )
+  if (totp.rows[0]) {
+    if (!input.otp) throw createError({ statusCode: 401, statusMessage: 'UNAUTHORIZED' })
+    const secretEnc = Buffer.from(totp.rows[0].secret_enc)
+    if (!verifyTotp(secretEnc, input.otp)) {
+      throw createError({ statusCode: 401, statusMessage: 'UNAUTHORIZED' })
+    }
   }
 
   const token = newToken()
