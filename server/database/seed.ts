@@ -66,6 +66,21 @@ try {
   `)
 
   await client.query(`
+    INSERT INTO topics (name_id, name_en) VALUES
+      ('Sastra','Literature'),
+      ('Budaya','Culture'),
+      ('Pendidikan','Education'),
+      ('Lingkungan','Environment')
+    ON CONFLICT (name_id) DO UPDATE SET name_en = EXCLUDED.name_en
+  `)
+
+  await client.query(`
+    INSERT INTO topic_scopes(topic_id, kind)
+    SELECT id, 'article' FROM topics
+    ON CONFLICT DO NOTHING
+  `)
+
+  await client.query(`
     INSERT INTO actions (code, category) VALUES
       ('AUTH_REGISTER','auth'), ('AUTH_LOGIN','auth'), ('AUTH_LOGOUT','auth'),
       ('ACCOUNT_DELETE','account'), ('PERMISSION_CHANGE','admin'),

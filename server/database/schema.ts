@@ -107,3 +107,92 @@ export const auditContexts = pgTable('audit_contexts', {
   ip: inet('ip'),
   device: text('device')
 })
+
+export const topics = pgTable('topics', {
+  id: bigint('id', { mode: 'number' }).generatedAlwaysAsIdentity().primaryKey(),
+  parentId: bigint('parent_id', { mode: 'number' }).references(() => topics.id, { onDelete: 'restrict' }),
+  nameId: varchar('name_id', { length: 100 }).notNull().unique(),
+  nameEn: varchar('name_en', { length: 100 }).notNull().unique()
+})
+
+export const topicScopes = pgTable('topic_scopes', {
+  topicId: bigint('topic_id', { mode: 'number' }).notNull().references(() => topics.id, { onDelete: 'cascade' }),
+  kind: varchar('kind', { length: 30 }).notNull()
+}, (table) => [
+  primaryKey({ columns: [table.topicId, table.kind] })
+])
+
+export const contents = pgTable('contents', {
+  id: bigint('id', { mode: 'number' }).generatedAlwaysAsIdentity().primaryKey(),
+  ownerId: bigint('owner_id', { mode: 'number' }).notNull().references(() => users.id, { onDelete: 'cascade' }),
+  kind: varchar('kind', { length: 30 }).notNull(),
+  status: varchar('status', { length: 30 }).notNull().default('draft'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  publishedAt: timestamp('published_at', { withTimezone: true })
+})
+
+export const contentTopics = pgTable('content_topics', {
+  contentId: bigint('content_id', { mode: 'number' }).notNull().references(() => contents.id, { onDelete: 'cascade' }),
+  topicId: bigint('topic_id', { mode: 'number' }).notNull().references(() => topics.id, { onDelete: 'restrict' })
+}, (table) => [
+  primaryKey({ columns: [table.contentId, table.topicId] })
+])
+
+export const contentDrafts = pgTable('content_drafts', {
+  contentId: bigint('content_id', { mode: 'number' }).notNull().references(() => contents.id, { onDelete: 'cascade' }),
+  partNo: integer('part_no').notNull(),
+  version: integer('version').notNull(),
+  ciphertext: text('ciphertext').notNull(),
+  iv: text('iv').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+}, (table) => [
+  primaryKey({ columns: [table.contentId, table.partNo] })
+])
+
+export const contentRevisions = pgTable('content_revisions', {
+  contentId: bigint('content_id', { mode: 'number' }).notNull().references(() => contents.id, { onDelete: 'cascade' }),
+  revisionNo: integer('revision_no').notNull(),
+  title: varchar('title', { length: 150 }).notNull(),
+  summary: varchar('summary', { length: 200 }).notNull(),
+  body: text('body').notNull(),
+  state: varchar('state', { length: 30 }).notNull(),
+  submittedAt: timestamp('submitted_at', { withTimezone: true }).notNull().defaultNow()
+}, (table) => [
+  primaryKey({ columns: [table.contentId, table.revisionNo] })
+])
+
+export const reviews = pgTable('reviews', {
+  contentId: bigint('content_id', { mode: 'number' }).notNull().references(() => contents.id, { onDelete: 'cascade' }),
+  revisionNo: integer('revision_no').notNull(),
+  reviewerId: bigint('reviewer_id', { mode: 'number' }).notNull().references(() => users.id),
+  approved: boolean('approved').notNull(),
+  reason: text('reason'),
+  decidedAt: timestamp('decided_at', { withTimezone: true }).notNull().defaultNow()
+}, (table) => [
+  primaryKey({ columns: [table.contentId, table.revisionNo] })
+])
+
+export const contentSources = pgTable('content_sources', {
+  contentId: bigint('content_id', { mode: 'number' }).notNull().references(() => contents.id, { onDelete: 'cascade' }),
+  revisionNo: integer('revision_no').notNull(),
+  url: text('url').notNull()
+}, (table) => [
+  primaryKey({ columns: [table.contentId, table.revisionNo, table.url] })
+])
+
+export const comments = pgTable('comments', {
+  id: bigint('id', { mode: 'number' }).generatedAlwaysAsIdentity().primaryKey(),
+  authorId: bigint('author_id', { mode: 'number' }).notNull().references(() => users.id, { onDelete: 'cascade' }),
+  body: varchar('body', { length: 2000 }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+})
+
+export const rootComments = pgTable('root_comments', {
+  commentId: bigint('comment_id', { mode: 'number' }).primaryKey().references(() => comments.id, { onDelete: 'cascade' }),
+  contentId: bigint('content_id', { mode: 'number' }).notNull().references(() => contents.id, { onDelete: 'cascade' })
+})
+
+export const commentReplies = pgTable('comment_replies', {
+  commentId: bigint('comment_id', { mode: 'number' }).primaryKey().references(() => comments.id, { onDelete: 'cascade' }),
+  parentId: bigint('parent_id', { mode: 'number' }).notNull().references(() => rootComments.commentId, { onDelete: 'cascade' })
+})
