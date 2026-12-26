@@ -16,6 +16,7 @@
     "db:backup-check": "node scripts/backup-check.mjs",
     "db:restore-check": "node scripts/restore-check.mjs",
     "test:stage6": "node --test test/stage6-smoke.test.mjs",
+    "test:moderation": "npm run build && node --test test/moderation.integration.test.mjs",
     "test:typecheck": "vue-tsc -p .nuxt/tsconfig.json --noEmit"
   },
   "dependencies": {

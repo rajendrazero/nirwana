@@ -5,9 +5,9 @@ Backlog ini disusun dari audit kode terhadap spesifikasi final pada `.claude/ski
 | Prioritas | Pekerjaan | Status |
 |---|---|---|
 | P0 | Siapkan koneksi PostgreSQL dan verifikasi endpoint daftar publik | Selesai: koneksi database terverifikasi; daftar konten, event, kerjasama, laporan, voting, dan pencarian merespons 200. Smoke test ditambahkan. |
-| P0 | Tambahkan uji integrasi PostgreSQL untuk hak akses dan alur publikasi | Terblokir: memerlukan `TEST_DATABASE_URL` khusus yang terisolasi. Jangan membuat fixture atau mengubah database bersama/produksi. |
-| P1 | Implementasikan laporan pelanggaran dan antrean moderasi | Implementasi selesai; uji mutasi terblokir menunggu `TEST_DATABASE_URL` terisolasi |
-| P1 | Lengkapi takedown konten dan komentar lintas modul | Implementasi selesai; migrasi belum diterapkan karena database aman untuk pengujian belum tersedia |
+| P0 | Tambahkan uji integrasi PostgreSQL untuk hak akses dan alur publikasi | Uji integrasi moderasi berjalan pada database lokal sementara dan dibersihkan otomatis; pengujian umum hak akses/publikasi masih menunggu cakupan lanjutan. |
+| P1 | Implementasikan laporan pelanggaran dan antrean moderasi | Implementasi dan uji integrasi PostgreSQL terisolasi selesai; migrasi aplikasi belum diterapkan ke `NUXT_DATABASE_URL`. |
+| P1 | Lengkapi takedown konten dan komentar lintas modul | Implementasi dan uji integrasi PostgreSQL terisolasi selesai; migrasi aplikasi belum diterapkan ke `NUXT_DATABASE_URL`. |
 | P1 | Lengkapi panel izin dan level operator | Menunggu |
 | P1 | Tambahkan antarmuka log aktivitas admin, filter, ekspor, dan peringatan | Menunggu |
 | P1 | Lengkapi alur pengajuan dan review untuk semua jenis konten | Menunggu |
