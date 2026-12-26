@@ -1,5 +1,9 @@
 <script setup lang="ts">
-useSeoMeta({ title: 'Masuk - NIRWANA' })
+useSeoMeta({
+  title: 'Masuk - NIRWANA',
+  description: 'Masuk ke akun NIRWANA untuk menulis dan berdiskusi.',
+  robots: 'noindex, nofollow'
+})
 
 const form = reactive({ login: '', password: '' })
 const busy = ref(false)
