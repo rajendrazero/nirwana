@@ -2,6 +2,7 @@ import type { H3Event } from 'h3'
 import {
   createContentSchema,
   draftSchema,
+  literaryWorkSchema,
   reviewSchema,
   submitSchema
 } from '../../shared/schemas/index'
@@ -48,6 +49,42 @@ export async function createContent(event: H3Event) {
     for (const url of input.sources) {
       await client.query('INSERT INTO content_sources(content_id, revision_no, url) VALUES($1,1,$2)', [content.rows[0].id, url])
     }
+    return success(event, { id: content.rows[0].id, status: 'draft' })
+  })
+}
+
+export async function createLiteraryWork(event: H3Event) {
+  const auth = requirePermission(event, 'SEN-01')
+  const input = await readValidated(event, literaryWorkSchema)
+
+  return withTransaction(async (client) => {
+    const content = await client.query(
+      `INSERT INTO contents(owner_id, kind, status)
+       VALUES($1,'literary','draft') RETURNING id`,
+      [auth.user.id]
+    )
+
+    await client.query(
+      `INSERT INTO work_details(content_id, work_type, content_warning)
+       VALUES($1,$2,$3)`,
+      [content.rows[0].id, input.workType, input.contentWarning || null]
+    )
+
+    await client.query(
+      `INSERT INTO content_revisions(content_id, revision_no, title, summary, body, state)
+       VALUES($1,1,$2,$3,$4,'draft')`,
+      [content.rows[0].id, input.title, input.synopsis, input.body]
+    )
+
+    if (input.workType === 'novel') {
+      await client.query('INSERT INTO chapters(content_id, chapter_no) VALUES($1,1)', [content.rows[0].id])
+      await client.query(
+        `INSERT INTO chapter_revisions(content_id, chapter_no, revision_no, title, body, state)
+         VALUES($1,1,1,$2,$3,'draft')`,
+        [content.rows[0].id, 'Bab 1', input.body]
+      )
+    }
+
     return success(event, { id: content.rows[0].id, status: 'draft' })
   })
 }

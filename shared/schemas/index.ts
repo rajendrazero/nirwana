@@ -66,6 +66,39 @@ export const reviewSchema = z.object({
   message: 'Alasan wajib bila revisi ditolak'
 })
 
+export const discussionSchema = z.object({
+  title: z.string().trim().min(5).max(150),
+  topicId: z.number().int().positive(),
+  subtopicId: z.number().int().positive().optional(),
+  body: z.string().trim().min(20).max(5000)
+})
+
+export const literaryWorkSchema = z.object({
+  workType: z.enum(['novel', 'cerpen', 'puisi', 'lainnya']),
+  title: z.string().trim().min(5).max(150),
+  synopsis: z.string().trim().min(20).max(500),
+  body: z.string().trim().max(50_000),
+  contentWarning: z.string().trim().max(100).optional()
+}).refine((value) => {
+  if (value.workType === 'puisi') return value.body.length >= 10 && value.body.length <= 10_000
+  return value.body.length >= 100 && value.body.length <= 50_000
+}, { message: 'Isi karya tidak memenuhi batas panjang' })
+
+export const pollSchema = z.object({
+  question: z.string().trim().min(5).max(150),
+  description: z.string().trim().max(1000).optional(),
+  options: z.array(z.string().trim().min(1).max(100)).min(2).max(10).refine((values) => new Set(values).size === values.length, 'Pilihan harus unik'),
+  endsAt: z.iso.datetime().refine((value) => {
+    const endsAt = Date.parse(value)
+    const now = Date.now()
+    return endsAt - now >= 60 * 60 * 1000 && endsAt - now <= 90 * 24 * 60 * 60 * 1000
+  }, 'Batas waktu harus 1 jam sampai 90 hari')
+})
+
+export const voteSchema = z.object({
+  optionNo: z.number().int().positive()
+})
+
 export const commentSchema = z.object({
   contentId: z.number().int().positive(),
   body: z.string().trim().min(1).max(2000),

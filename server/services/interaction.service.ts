@@ -1,5 +1,5 @@
 import type { H3Event } from 'h3'
-import { commentSchema } from '../../shared/schemas/index'
+import { commentSchema, discussionSchema, pollSchema, voteSchema } from '../../shared/schemas/index'
 
 export async function listComments(event: H3Event, contentId: number) {
   if (!Number.isInteger(contentId) || contentId <= 0) {
@@ -53,6 +53,91 @@ export async function createComment(event: H3Event) {
 
     return success(event, { id: comment.rows[0].id })
   })
+}
+
+export async function createDiscussion(event: H3Event) {
+  const auth = requirePermission(event, 'DSK-01')
+  const input = await readValidated(event, discussionSchema)
+
+  return withTransaction(async (client) => {
+    const content = await client.query(
+      `INSERT INTO contents(owner_id, kind, status, published_at)
+       VALUES($1,'discussion','published',now()) RETURNING id`,
+      [auth.user.id]
+    )
+    await client.query('INSERT INTO content_topics(content_id, topic_id) VALUES($1,$2)', [content.rows[0].id, input.subtopicId || input.topicId])
+    await client.query(
+      `INSERT INTO content_revisions(content_id, revision_no, title, summary, body, state)
+       VALUES($1,1,$2,$3,$4,'published')`,
+      [content.rows[0].id, input.title, input.body.slice(0, 200), input.body]
+    )
+    return success(event, { id: content.rows[0].id, status: 'published' })
+  })
+}
+
+export async function createPoll(event: H3Event) {
+  const auth = requirePermission(event, 'VOT-01')
+  const input = await readValidated(event, pollSchema)
+
+  return withTransaction(async (client) => {
+    const content = await client.query(
+      `INSERT INTO contents(owner_id, kind, status, published_at)
+       VALUES($1,'poll','published',now()) RETURNING id`,
+      [auth.user.id]
+    )
+    await client.query(
+      `INSERT INTO poll_details(content_id, description, ends_at)
+       VALUES($1,$2,$3)`,
+      [content.rows[0].id, input.description || null, new Date(input.endsAt)]
+    )
+
+    await client.query(
+      `INSERT INTO content_revisions(content_id, revision_no, title, summary, body, state)
+       VALUES($1,1,$2,$3,$4,'published')`,
+      [content.rows[0].id, input.question, input.description || input.question, input.question]
+    )
+
+    for (const [index, label] of input.options.entries()) {
+      await client.query('INSERT INTO poll_options(poll_id, option_no, label) VALUES($1,$2,$3)', [content.rows[0].id, index + 1, label])
+    }
+
+    return success(event, { id: content.rows[0].id, status: 'published' })
+  })
+}
+
+export async function castVote(event: H3Event) {
+  const auth = requireAuth(event)
+  const pollId = Number(getRouterParam(event, 'id'))
+  if (!Number.isInteger(pollId) || pollId <= 0) throw createError({ statusCode: 422, statusMessage: 'VALIDATION' })
+  const input = await readValidated(event, voteSchema)
+
+  await withTransaction(async (client) => {
+    const poll = await client.query(
+      `SELECT pd.ends_at, c.status
+       FROM poll_details pd
+       JOIN contents c ON c.id = pd.content_id
+       WHERE pd.content_id = $1`,
+      [pollId]
+    )
+    if (!poll.rows[0]) throw createError({ statusCode: 404, statusMessage: 'NOT_FOUND' })
+    if (poll.rows[0].status !== 'published' || new Date(poll.rows[0].ends_at).getTime() <= Date.now()) {
+      throw createError({ statusCode: 409, statusMessage: 'CONFLICT' })
+    }
+
+    const option = await client.query('SELECT 1 FROM poll_options WHERE poll_id = $1 AND option_no = $2', [pollId, input.optionNo])
+    if (!option.rows[0]) throw createError({ statusCode: 422, statusMessage: 'VALIDATION' })
+
+    const existing = await client.query('SELECT 1 FROM votes WHERE poll_id = $1 AND user_id = $2', [pollId, auth.user.id])
+    if (existing.rows[0]) throw createError({ statusCode: 409, statusMessage: 'CONFLICT' })
+
+    await client.query(
+      `INSERT INTO votes(poll_id, user_id, option_no)
+       VALUES($1,$2,$3)`,
+      [pollId, auth.user.id, input.optionNo]
+    )
+  })
+
+  return success(event, { voted: true })
 }
 
 export async function removeComment(event: H3Event) {

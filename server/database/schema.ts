@@ -196,3 +196,61 @@ export const commentReplies = pgTable('comment_replies', {
   commentId: bigint('comment_id', { mode: 'number' }).primaryKey().references(() => comments.id, { onDelete: 'cascade' }),
   parentId: bigint('parent_id', { mode: 'number' }).notNull().references(() => rootComments.commentId, { onDelete: 'cascade' })
 })
+
+export const workDetails = pgTable('work_details', {
+  contentId: bigint('content_id', { mode: 'number' }).primaryKey().references(() => contents.id, { onDelete: 'cascade' }),
+  workType: varchar('work_type', { length: 30 }).notNull(),
+  contentWarning: varchar('content_warning', { length: 100 })
+})
+
+export const chapters = pgTable('chapters', {
+  contentId: bigint('content_id', { mode: 'number' }).notNull().references(() => workDetails.contentId, { onDelete: 'cascade' }),
+  chapterNo: integer('chapter_no').notNull()
+}, (table) => [
+  primaryKey({ columns: [table.contentId, table.chapterNo] })
+])
+
+export const chapterRevisions = pgTable('chapter_revisions', {
+  contentId: bigint('content_id', { mode: 'number' }).notNull().references(() => workDetails.contentId, { onDelete: 'cascade' }),
+  chapterNo: integer('chapter_no').notNull(),
+  revisionNo: integer('revision_no').notNull(),
+  title: varchar('title', { length: 150 }).notNull(),
+  body: text('body').notNull(),
+  state: varchar('state', { length: 30 }).notNull()
+}, (table) => [
+  primaryKey({ columns: [table.contentId, table.chapterNo, table.revisionNo] })
+])
+
+export const chapterReviews = pgTable('chapter_reviews', {
+  contentId: bigint('content_id', { mode: 'number' }).notNull(),
+  chapterNo: integer('chapter_no').notNull(),
+  revisionNo: integer('revision_no').notNull(),
+  reviewerId: bigint('reviewer_id', { mode: 'number' }).notNull().references(() => users.id),
+  approved: boolean('approved').notNull(),
+  reason: text('reason'),
+  decidedAt: timestamp('decided_at', { withTimezone: true }).notNull().defaultNow()
+}, (table) => [
+  primaryKey({ columns: [table.contentId, table.chapterNo, table.revisionNo] })
+])
+
+export const pollDetails = pgTable('poll_details', {
+  contentId: bigint('content_id', { mode: 'number' }).primaryKey().references(() => contents.id, { onDelete: 'cascade' }),
+  description: varchar('description', { length: 1000 }),
+  endsAt: timestamp('ends_at', { withTimezone: true }).notNull()
+})
+
+export const pollOptions = pgTable('poll_options', {
+  pollId: bigint('poll_id', { mode: 'number' }).notNull().references(() => pollDetails.contentId, { onDelete: 'cascade' }),
+  optionNo: integer('option_no').notNull(),
+  label: varchar('label', { length: 100 }).notNull()
+}, (table) => [
+  primaryKey({ columns: [table.pollId, table.optionNo] })
+])
+
+export const votes = pgTable('votes', {
+  pollId: bigint('poll_id', { mode: 'number' }).notNull().references(() => pollDetails.contentId, { onDelete: 'cascade' }),
+  userId: bigint('user_id', { mode: 'number' }).notNull().references(() => users.id, { onDelete: 'cascade' }),
+  optionNo: integer('option_no').notNull()
+}, (table) => [
+  primaryKey({ columns: [table.pollId, table.userId] })
+])
