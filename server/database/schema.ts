@@ -440,3 +440,16 @@ export const votes = pgTable('votes', {
 }, (table) => [
   primaryKey({ columns: [table.pollId, table.userId] })
 ])
+
+export const contentStats = pgTable('content_stats', {
+  contentId: bigint('content_id', { mode: 'number' }).primaryKey().references(() => contents.id, { onDelete: 'cascade' }),
+  viewCount: bigint('view_count', { mode: 'number' }).notNull().default(0)
+})
+
+export const rateLimits = pgTable('rate_limits', {
+  bucket: varchar('bucket', { length: 150 }).notNull(),
+  windowStart: timestamp('window_start', { withTimezone: true }).notNull(),
+  hits: integer('hits').notNull()
+}, (table) => [
+  primaryKey({ columns: [table.bucket, table.windowStart] })
+])

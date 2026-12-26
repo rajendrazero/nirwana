@@ -201,6 +201,11 @@ export const discussionSchema = z.object({
   body: z.string().trim().min(20).max(5000)
 })
 
+export const discussionListQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).max(100_000).default(1),
+  topicId: z.coerce.number().int().positive().optional()
+})
+
 const literaryWorkFields = {
   workType: z.enum(['novel', 'cerpen', 'puisi', 'lainnya']),
   title: z.string().trim().min(5).max(150),
@@ -322,6 +327,10 @@ export const commentSchema = z.object({
   contentId: z.number().int().positive(),
   body: z.string().trim().min(1).max(2000),
   parentId: z.number().int().positive().optional()
+})
+
+export const commentUpdateSchema = z.object({
+  body: z.string().trim().min(1).max(2000)
 })
 
 export const abuseReportSchema = z.object({

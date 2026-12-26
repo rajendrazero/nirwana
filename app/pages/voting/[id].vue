@@ -21,4 +21,5 @@ async function vote() {
     <p v-if="message" role="status">{{ message }}</p>
     <button type="submit">Kirim suara</button>
   </form>
+  <ContentComments :content-id="Number(route.params.id)" kind="poll" />
 </template>

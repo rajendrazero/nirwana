@@ -16,6 +16,7 @@ export const API_ERRORS = {
   FORBIDDEN: { code: 'FORBIDDEN', message: 'Anda tidak memiliki akses.', status: 403 },
   NOT_FOUND: { code: 'NOT_FOUND', message: 'Data tidak ditemukan.', status: 404 },
   CONFLICT: { code: 'CONFLICT', message: 'Data bertentangan.', status: 409 },
+  RATE_LIMITED: { code: 'RATE_LIMITED', message: 'Batas permintaan terlampaui.', status: 429 },
   INTERNAL: { code: 'INTERNAL_ERROR', message: 'Terjadi gangguan pada server.', status: 500 },
   SERVICE_UNAVAILABLE: { code: 'SERVICE_UNAVAILABLE', message: 'Layanan sementara tidak tersedia.', status: 503 },
   VALIDATION: { code: 'VALIDATION', message: 'Masukan tidak valid.', status: 422 }
@@ -75,6 +76,7 @@ export function defineApi<T>(event: H3Event, work: () => Promise<T>) {
     if (statusError.statusCode === 404) return fail(event, API_ERRORS.NOT_FOUND)
     if (statusError.statusCode === 422) return fail(event, API_ERRORS.VALIDATION)
     if (statusError.statusCode === 409) return fail(event, API_ERRORS.CONFLICT)
+    if (statusError.statusCode === 429) return fail(event, API_ERRORS.RATE_LIMITED)
     if (statusError.statusCode === 503) return fail(event, API_ERRORS.SERVICE_UNAVAILABLE)
     return fail(event, API_ERRORS.INTERNAL)
   })

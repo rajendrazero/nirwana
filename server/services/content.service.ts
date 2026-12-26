@@ -17,6 +17,7 @@ import {
   submitSchema
 } from '../../shared/schemas/index'
 import { writeAuditEntry } from '../utils/audit'
+import { consumeRateLimit } from '../utils/rate-limit'
 import { validateTopicSelection } from './topic.service'
 
 export const workflowPermissions = {
@@ -235,6 +236,7 @@ export async function createContent(event: H3Event) {
 
   return withTransaction(async (client) => {
     const topicId = await validateTopicSelection(client, input.topicId, input.subtopicId, 'article')
+    await consumeRateLimit(event, client, auth.user.id, 'content', 'day', 20)
     const content = await client.query(
       `INSERT INTO contents(owner_id, kind, status)
        VALUES($1,'article','draft') RETURNING id`,
@@ -259,6 +261,7 @@ export async function createLiteraryWork(event: H3Event) {
   const input = await readValidated(event, literaryWorkSchema)
 
   return withTransaction(async (client) => {
+    await consumeRateLimit(event, client, auth.user.id, 'content', 'day', 20)
     const content = await client.query(
       `INSERT INTO contents(owner_id, kind, status)
        VALUES($1,'literary','draft') RETURNING id`,

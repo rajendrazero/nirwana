@@ -1,12 +1,14 @@
 import type { H3Event } from 'h3'
 import { collaborationSchema, eventSchema, reportSchema } from '../../shared/schemas/index'
 import { writeAuditEntry } from '../utils/audit'
+import { consumeRateLimit } from '../utils/rate-limit'
 
 export async function saveCollabDetails(event: H3Event) {
   const auth = requirePermission(event, 'BKS-01')
   const input = await readValidated(event, collaborationSchema)
 
   return withTransaction(async (client) => {
+    await consumeRateLimit(event, client, auth.user.id, 'content', 'day', 20)
     const content = await client.query(
       `INSERT INTO contents(owner_id, kind, status)
        VALUES($1,'collaboration','draft') RETURNING id`,
@@ -34,6 +36,7 @@ export async function saveEventDetails(event: H3Event) {
   const input = await readValidated(event, eventSchema)
 
   return withTransaction(async (client) => {
+    await consumeRateLimit(event, client, auth.user.id, 'content', 'day', 20)
     const content = await client.query(
       `INSERT INTO contents(owner_id, kind, status)
        VALUES($1,'event','draft') RETURNING id`,
@@ -75,6 +78,7 @@ export async function saveReportDetails(event: H3Event) {
       if (!linkedEvent.rows[0]) throw createError({ statusCode: 404, statusMessage: 'NOT_FOUND' })
     }
 
+    await consumeRateLimit(event, client, auth.user.id, 'content', 'day', 20)
     const content = await client.query(
       `INSERT INTO contents(owner_id, kind, status)
        VALUES($1,'report','draft') RETURNING id`,

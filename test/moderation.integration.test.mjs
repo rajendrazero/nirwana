@@ -123,6 +123,21 @@ async function createPublishedArticle(owner, title) {
   return id
 }
 
+async function createPublishedContent(owner, kind, title) {
+  const content = await client.query(
+    `INSERT INTO contents(owner_id,kind,status,published_at)
+     VALUES($1,$2,'published',now()) RETURNING id`,
+    [owner, kind]
+  )
+  const id = Number(content.rows[0].id)
+  await client.query(
+    `INSERT INTO content_revisions(content_id,revision_no,title,summary,body,state)
+     VALUES($1,1,$2,'Test summary','Test published content','published')`,
+    [id, title]
+  )
+  return id
+}
+
 async function request(pathname, { method = 'GET', user, body } = {}) {
   const response = await fetch(`${baseOrigin}${pathname}`, {
     method,
@@ -132,7 +147,11 @@ async function request(pathname, { method = 'GET', user, body } = {}) {
     },
     ...(body ? { body: JSON.stringify(body) } : {})
   })
-  return { status: response.status, body: await response.json() }
+  return {
+    status: response.status,
+    retryAfter: response.headers.get('retry-after'),
+    body: await response.json()
+  }
 }
 
 test('moderation reports, authorization, takedowns, audit, and comments work end to end', async (t) => {
@@ -1241,6 +1260,248 @@ test('moderation reports, authorization, takedowns, audit, and comments work end
         [articleManagerId]
       )
       assert.equal(audited.rows[0].count, 4)
+    })
+
+    await t.test('discussions, cross-module comments, statistics, and rate limits work end to end', async () => {
+      const discussionOwnerId = await createUser('discussion_owner')
+      const commenterId = await createUser('cross_module_commenter')
+      const limitedCommenterId = await createUser('limited_commenter')
+      const dailyCreatorId = await createUser('daily_creator')
+      await client.query(
+        `INSERT INTO permissions(code,module,name_id,name_en,is_default,lock_state) VALUES
+          ('DSK-01','discussion','Buat diskusi','Create discussion',true,'editable'),
+          ('DSK-02','discussion','Edit diskusi sendiri','Edit own discussion',true,'editable'),
+          ('DSK-03','discussion','Hapus diskusi sendiri','Delete own discussion',true,'editable'),
+          ('DSK-05','discussion','Statistik diskusi sendiri','Own discussion statistics',true,'editable'),
+          ('DSK-07','discussion','Komentar diskusi','Comment on discussion',true,'editable'),
+          ('VOT-05','vote','Komentar voting','Comment on poll',true,'editable'),
+          ('SEN-05','literary','Komentar karya','Comment on literary work',true,'editable'),
+          ('BKS-04','collab','Komentar kerjasama','Comment on collaboration',true,'editable')
+         ON CONFLICT (code) DO NOTHING`
+      )
+      await client.query(
+        `INSERT INTO user_permissions(user_id,code) VALUES
+          ($1,'DSK-01'),($1,'DSK-02'),($1,'DSK-03'),($1,'DSK-05'),($1,'DSK-07'),
+          ($2,'ART-05'),($2,'DSK-07'),($2,'VOT-05'),($2,'SEN-05'),($2,'BKS-04'),
+          ($3,'DSK-07'),($4,'DSK-01')`,
+        [discussionOwnerId, commenterId, limitedCommenterId, dailyCreatorId]
+      )
+
+      const topic = await request('/api/admin/topics', {
+        method: 'POST',
+        user: 'test_admin',
+        body: {
+          nameId: 'End-to-end Discussion Topic',
+          nameEn: 'End-to-end Discussion Topic',
+          parentId: null,
+          scopes: ['discussion']
+        }
+      })
+      assert.equal(topic.status, 200, JSON.stringify(topic.body))
+      const topicId = Number(topic.body.data.id)
+      const discussionInput = {
+        title: 'End-to-end Discussion',
+        topicId,
+        body: 'A discussion body that is long enough to satisfy the publication requirements.'
+      }
+      const created = await request('/api/discussions', {
+        method: 'POST',
+        user: 'discussion_owner',
+        body: discussionInput
+      })
+      assert.equal(created.status, 200, JSON.stringify(created.body))
+      const discussionId = Number(created.body.data.id)
+
+      const listing = await request('/api/discussions')
+      assert.equal(listing.status, 200, JSON.stringify(listing.body))
+      const listedDiscussion = listing.body.data.find((item) => Number(item.id) === discussionId)
+      assert.ok(listedDiscussion)
+      assert.equal(listedDiscussion.topicNameId, 'End-to-end Discussion Topic')
+      assert.equal(Number(listedDiscussion.viewCount), 0)
+      assert.equal(listedDiscussion.commentCount, 0)
+
+      const firstView = await request(`/api/contents/${discussionId}`)
+      const secondView = await request(`/api/contents/${discussionId}`)
+      assert.equal(firstView.status, 200)
+      assert.equal(secondView.status, 200)
+
+      const articleTarget = await createPublishedArticle(discussionOwnerId, 'Cross-module Article')
+      const pollTarget = await createPublishedContent(discussionOwnerId, 'poll', 'Cross-module Poll')
+      const literaryTarget = await createPublishedContent(discussionOwnerId, 'literary', 'Cross-module Work')
+      const collaborationTarget = await createPublishedContent(discussionOwnerId, 'collaboration', 'Cross-module Collaboration')
+      const targets = [
+        ['article', articleTarget],
+        ['discussion', discussionId],
+        ['poll', pollTarget],
+        ['literary', literaryTarget],
+        ['collaboration', collaborationTarget]
+      ]
+      const createdComments = new Map()
+      for (const [kind, contentId] of targets) {
+        const comment = await request('/api/comments', {
+          method: 'POST',
+          user: 'cross_module_commenter',
+          body: { contentId, body: `Comment on ${kind} content` }
+        })
+        assert.equal(comment.status, 200, `${kind}: ${JSON.stringify(comment.body)}`)
+        createdComments.set(kind, Number(comment.body.data.id))
+      }
+
+      const deniedComment = await request('/api/comments', {
+        method: 'POST',
+        user: 'workflow_owner',
+        body: { contentId: articleTarget, body: 'No permission to comment' }
+      })
+      assert.equal(deniedComment.status, 403)
+
+      const draft = await client.query(
+        `INSERT INTO contents(owner_id,kind,status) VALUES($1,'article','draft') RETURNING id`,
+        [discussionOwnerId]
+      )
+      await client.query(
+        `INSERT INTO content_revisions(content_id,revision_no,title,summary,body,state)
+         VALUES($1,1,'Private Draft','Draft summary','Draft body','draft')`,
+        [draft.rows[0].id]
+      )
+      const draftComment = await request('/api/comments', {
+        method: 'POST',
+        user: 'cross_module_commenter',
+        body: { contentId: Number(draft.rows[0].id), body: 'Comment on private draft' }
+      })
+      assert.equal(draftComment.status, 404)
+
+      const comments = await request(`/api/comments?contentId=${discussionId}`, { user: 'cross_module_commenter' })
+      assert.equal(comments.status, 200)
+      const rootCommentId = createdComments.get('discussion')
+      const rootComment = comments.body.data.find((item) => Number(item.id) === rootCommentId)
+      assert.equal(rootComment.isMine, true)
+      assert.equal(rootComment.parentId, null)
+
+      const reply = await request('/api/comments', {
+        method: 'POST',
+        user: 'cross_module_commenter',
+        body: { contentId: discussionId, parentId: rootCommentId, body: 'One-level reply to discussion' }
+      })
+      assert.equal(reply.status, 200, JSON.stringify(reply.body))
+      const replyToReply = await request('/api/comments', {
+        method: 'POST',
+        user: 'cross_module_commenter',
+        body: { contentId: discussionId, parentId: Number(reply.body.data.id), body: 'Nested reply is disallowed' }
+      })
+      assert.equal(replyToReply.status, 409)
+
+      const updatedComment = await request(`/api/comments/${createdComments.get('article')}`, {
+        method: 'PUT',
+        user: 'cross_module_commenter',
+        body: { body: 'Edited own article comment' }
+      })
+      assert.equal(updatedComment.status, 200)
+      const editOtherComment = await request(`/api/comments/${rootCommentId}`, {
+        method: 'PUT',
+        user: 'discussion_owner',
+        body: { body: 'Cannot edit another user comment' }
+      })
+      assert.equal(editOtherComment.status, 403)
+      const removedComment = await request(`/api/comments/${createdComments.get('article')}`, {
+        method: 'DELETE',
+        user: 'cross_module_commenter'
+      })
+      assert.equal(removedComment.status, 200)
+
+      const ownerStats = await request(`/api/discussions/${discussionId}/stats`, { user: 'discussion_owner' })
+      assert.equal(ownerStats.status, 200, JSON.stringify(ownerStats.body))
+      assert.equal(ownerStats.body.data.status, 'published')
+      assert.equal(Number(ownerStats.body.data.viewCount), 2)
+      assert.equal(ownerStats.body.data.replyCount, 1)
+      assert.ok(ownerStats.body.data.lastActivity)
+      const deniedStats = await request(`/api/discussions/${discussionId}/stats`, { user: 'cross_module_commenter' })
+      assert.equal(deniedStats.status, 403)
+
+      const takedownComment = await request('/api/comments', {
+        method: 'POST',
+        user: 'reporter',
+        body: { contentId: articleId, body: 'Comment on content already taken down' }
+      })
+      assert.equal(takedownComment.status, 409)
+
+      await client.query(
+        `INSERT INTO rate_limits(bucket,window_start,hits)
+         VALUES($1,date_trunc('minute',now()),9)`,
+        [`comment:${limitedCommenterId}`]
+      )
+      const tenthComment = await request('/api/comments', {
+        method: 'POST',
+        user: 'limited_commenter',
+        body: { contentId: discussionId, body: 'The tenth comment in this minute' }
+      })
+      assert.equal(tenthComment.status, 200, JSON.stringify(tenthComment.body))
+      const limitedComment = await request('/api/comments', {
+        method: 'POST',
+        user: 'limited_commenter',
+        body: { contentId: discussionId, body: 'This is the eleventh comment' }
+      })
+      assert.equal(limitedComment.status, 429, JSON.stringify(limitedComment.body))
+      assert.equal(limitedComment.retryAfter, '60')
+      assert.equal(limitedComment.body.ok, false)
+      assert.equal(limitedComment.body.error.code, 'RATE_LIMITED')
+      assert.ok(limitedComment.body.meta.requestId)
+      await client.query(
+        `UPDATE rate_limits SET window_start=date_trunc('minute',now())-interval '2 minutes'
+         WHERE bucket=$1`,
+        [`comment:${limitedCommenterId}`]
+      )
+      const afterMinute = await request('/api/comments', {
+        method: 'POST',
+        user: 'limited_commenter',
+        body: { contentId: discussionId, body: 'Comment after the previous minute window' }
+      })
+      assert.equal(afterMinute.status, 200, JSON.stringify(afterMinute.body))
+
+      await client.query(
+        `INSERT INTO rate_limits(bucket,window_start,hits)
+         VALUES($1,date_trunc('day',now()),19)`,
+        [`content:${dailyCreatorId}`]
+      )
+      const twentiethContent = await request('/api/discussions', {
+        method: 'POST',
+        user: 'daily_creator',
+        body: { ...discussionInput, title: 'Twentieth daily discussion' }
+      })
+      assert.equal(twentiethContent.status, 200, JSON.stringify(twentiethContent.body))
+      const limitedContent = await request('/api/discussions', {
+        method: 'POST',
+        user: 'daily_creator',
+        body: { ...discussionInput, title: 'Twenty-first daily discussion' }
+      })
+      assert.equal(limitedContent.status, 429, JSON.stringify(limitedContent.body))
+      assert.equal(limitedContent.retryAfter, '86400')
+      assert.equal(limitedContent.body.ok, false)
+      assert.equal(limitedContent.body.error.code, 'RATE_LIMITED')
+      assert.ok(limitedContent.body.meta.requestId)
+      const contentLimitRow = await client.query(
+        'SELECT hits FROM rate_limits WHERE bucket=$1 AND window_start=date_trunc(\'day\',now())',
+        [`content:${dailyCreatorId}`]
+      )
+      assert.equal(contentLimitRow.rows[0].hits, 20)
+
+      const updatedDiscussion = await request(`/api/discussions/${discussionId}`, {
+        method: 'PUT',
+        user: 'discussion_owner',
+        body: { ...discussionInput, title: 'Updated End-to-end Discussion' }
+      })
+      assert.equal(updatedDiscussion.status, 200, JSON.stringify(updatedDiscussion.body))
+      const forbiddenDelete = await request(`/api/discussions/${discussionId}`, {
+        method: 'DELETE',
+        user: 'cross_module_commenter'
+      })
+      assert.equal(forbiddenDelete.status, 403)
+      const deleted = await request(`/api/discussions/${discussionId}`, {
+        method: 'DELETE',
+        user: 'discussion_owner'
+      })
+      assert.equal(deleted.status, 200, JSON.stringify(deleted.body))
+      const deletedStats = await request(`/api/discussions/${discussionId}/stats`, { user: 'discussion_owner' })
+      assert.equal(deletedStats.status, 404)
     })
 
     await t.test('admin activity log filters, exports, and flags repeated failed sign-ins', async () => {

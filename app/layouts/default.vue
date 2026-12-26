@@ -25,6 +25,7 @@ const canModerate = computed(() => me.value?.isAdmin || [
     <nav aria-label="Utama">
       <NuxtLink to="/">{{ t('nav.home') }}</NuxtLink>
       <NuxtLink to="/artikel/tulis">{{ t('nav.write') }}</NuxtLink>
+      <NuxtLink to="/diskusi">{{ t('nav.discussions') }}</NuxtLink>
       <NuxtLink to="/pencarian">Pencarian</NuxtLink>
       <NuxtLink to="/event">Event</NuxtLink>
       <NuxtLink to="/kerjasama">Kerjasama</NuxtLink>

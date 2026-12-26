@@ -130,8 +130,10 @@ try {
       ('CONTENT_CREATE','content'), ('CONTENT_SUBMIT','content'), ('CONTENT_REVIEW','content'),
       ('CHAPTER_CREATE','content'), ('CHAPTER_UPDATE','content'),
       ('CHAPTER_SUBMIT','content'), ('CHAPTER_REVIEW','content'),
-      ('CONTENT_DELETE','content'), ('COMMENT_CREATE','interaction'), ('COMMENT_DELETE','interaction'),
-      ('DISCUSSION_CREATE','interaction'), ('POLL_CREATE','interaction'), ('POLL_VOTE','interaction'),
+      ('CONTENT_DELETE','content'), ('COMMENT_CREATE','interaction'), ('COMMENT_UPDATE','interaction'),
+      ('COMMENT_DELETE','interaction'),
+      ('DISCUSSION_CREATE','interaction'), ('DISCUSSION_UPDATE','interaction'),
+      ('DISCUSSION_DELETE','interaction'), ('POLL_CREATE','interaction'), ('POLL_VOTE','interaction'),
       ('COLLAB_CREATE','content'), ('EVENT_CREATE','content'), ('REPORT_CREATE','content'),
       ('TOPIC_CREATE','content'), ('TOPIC_UPDATE','content'), ('TOPIC_DELETE','content')
     ON CONFLICT (code) DO UPDATE SET category = EXCLUDED.category

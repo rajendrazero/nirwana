@@ -2,6 +2,9 @@
 interface PublishedContent {
   id: number
   kind: string
+  isMine: boolean
+  topicId: number | null
+  subtopicId: number | null
   title: string
   summary: string
   body: string
@@ -74,6 +77,11 @@ useSeoMeta({
     <p v-if="content.contentWarning" role="note">Peringatan isi: {{ content.contentWarning }}</p>
     <p v-if="content.kind !== 'literary' || content.workType !== 'novel'">{{ content.body }}</p>
     <AbuseReportForm target-type="content" :target-id="content.id" />
+    <ContentComments
+      v-if="['article', 'discussion', 'poll', 'literary', 'collaboration'].includes(content.kind)"
+      :content-id="content.id"
+      :kind="content.kind"
+    />
 
     <section v-if="content.chapters.length" class="stack">
       <h2>Bab</h2>
