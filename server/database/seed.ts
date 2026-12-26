@@ -108,7 +108,10 @@ try {
 
   await client.query(`
     INSERT INTO topic_scopes(topic_id, kind)
-    SELECT id, 'article' FROM topics
+    SELECT id, scope FROM topics
+    CROSS JOIN (VALUES ('article'), ('discussion')) AS scopes(scope)
+    WHERE name_id=ANY(ARRAY['Sastra','Budaya','Pendidikan','Lingkungan']::varchar[])
+      AND parent_id IS NULL
     ON CONFLICT DO NOTHING
   `)
 
@@ -127,7 +130,8 @@ try {
       ('CONTENT_CREATE','content'), ('CONTENT_SUBMIT','content'), ('CONTENT_REVIEW','content'),
       ('CONTENT_DELETE','content'), ('COMMENT_CREATE','interaction'), ('COMMENT_DELETE','interaction'),
       ('DISCUSSION_CREATE','interaction'), ('POLL_CREATE','interaction'), ('POLL_VOTE','interaction'),
-      ('COLLAB_CREATE','content'), ('EVENT_CREATE','content'), ('REPORT_CREATE','content')
+      ('COLLAB_CREATE','content'), ('EVENT_CREATE','content'), ('REPORT_CREATE','content'),
+      ('TOPIC_CREATE','content'), ('TOPIC_UPDATE','content'), ('TOPIC_DELETE','content')
     ON CONFLICT (code) DO UPDATE SET category = EXCLUDED.category
   `)
   await client.query('COMMIT')

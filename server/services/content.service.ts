@@ -16,6 +16,7 @@ import {
   submitSchema
 } from '../../shared/schemas/index'
 import { writeAuditEntry } from '../utils/audit'
+import { validateTopicSelection } from './topic.service'
 
 export const workflowPermissions = {
   article: { create: 'ART-03', edit: 'ART-04', review: 'ART-11' },
@@ -232,12 +233,13 @@ export async function createContent(event: H3Event) {
   const input = await readValidated(event, createContentSchema)
 
   return withTransaction(async (client) => {
+    const topicId = await validateTopicSelection(client, input.topicId, input.subtopicId, 'article')
     const content = await client.query(
       `INSERT INTO contents(owner_id, kind, status)
        VALUES($1,'article','draft') RETURNING id`,
       [auth.user.id]
     )
-    await client.query('INSERT INTO content_topics(content_id, topic_id) VALUES($1,$2)', [content.rows[0].id, input.subtopicId || input.topicId])
+    await client.query('INSERT INTO content_topics(content_id, topic_id) VALUES($1,$2)', [content.rows[0].id, topicId])
     await client.query(
       `INSERT INTO content_revisions(content_id, revision_no, title, summary, body, state)
        VALUES($1,1,$2,$3,$4,'draft')`,

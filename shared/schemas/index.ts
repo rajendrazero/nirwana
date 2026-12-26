@@ -132,6 +132,33 @@ export const auditFilterSchema = z.object({
   return requestedEnd >= Date.parse(`${value.from}T00:00:00Z`) && requestedEnd <= latestAllowed
 }, { message: 'Rentang tanggal maksimal 12 bulan dan tanggal akhir tidak boleh sebelum tanggal awal' })
 
+const topicScopesSchema = z.array(z.enum(['article', 'discussion']))
+  .min(1)
+  .max(2)
+  .refine((scopes) => new Set(scopes).size === scopes.length, 'Cakupan harus unik')
+
+export const topicSchema = z.object({
+  nameId: z.string().trim().min(2).max(50),
+  nameEn: z.string().trim().min(2).max(50),
+  parentId: z.number().int().positive().nullable().optional(),
+  scopes: topicScopesSchema
+})
+
+export const updateTopicSchema = topicSchema.extend({
+  expectedNameId: z.string().trim().min(2).max(50),
+  expectedNameEn: z.string().trim().min(2).max(50),
+  expectedParentId: z.number().int().positive().nullable(),
+  expectedScopes: topicScopesSchema
+})
+
+export const topicIdSchema = z.object({
+  id: z.coerce.number().int().positive()
+})
+
+export const topicListQuerySchema = z.object({
+  kind: z.enum(['article', 'discussion']).default('article')
+})
+
 export const createContentSchema = z.object({
   title: z.string().trim().min(5).max(150),
   topicId: z.number().int().positive(),

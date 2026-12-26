@@ -42,6 +42,20 @@ ON CONFLICT (code) DO UPDATE SET
   is_default = EXCLUDED.is_default,
   lock_state = EXCLUDED.lock_state;
 
+INSERT INTO topics (name_id, name_en) VALUES
+  ('Sastra','Literature'),
+  ('Budaya','Culture'),
+  ('Pendidikan','Education'),
+  ('Lingkungan','Environment')
+ON CONFLICT (name_id) DO UPDATE SET name_en = EXCLUDED.name_en;
+
+INSERT INTO topic_scopes(topic_id,kind)
+SELECT id,scope FROM topics
+CROSS JOIN (VALUES ('article'),('discussion')) AS scopes(scope)
+WHERE name_id=ANY(ARRAY['Sastra','Budaya','Pendidikan','Lingkungan']::varchar[])
+  AND parent_id IS NULL
+ON CONFLICT DO NOTHING;
+
 INSERT INTO actions (code, category) VALUES
   ('AUTH_REGISTER','auth'),
   ('AUTH_LOGIN','auth'),
@@ -76,6 +90,9 @@ INSERT INTO actions (code, category) VALUES
   ('DISCUSSION_CREATE','interaction'),
   ('POLL_CREATE','interaction'),
   ('POLL_VOTE','interaction'),
+  ('TOPIC_CREATE','content'),
+  ('TOPIC_UPDATE','content'),
+  ('TOPIC_DELETE','content'),
   ('COLLAB_CREATE','content'),
   ('EVENT_CREATE','content'),
   ('REPORT_CREATE','content')

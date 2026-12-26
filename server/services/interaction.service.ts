@@ -1,6 +1,7 @@
 import type { H3Event } from 'h3'
 import { commentSchema, discussionSchema, pollSchema, voteSchema } from '../../shared/schemas/index'
 import { writeAuditEntry } from '../utils/audit'
+import { validateTopicSelection } from './topic.service'
 
 export async function listComments(event: H3Event, contentId: number) {
   if (!Number.isInteger(contentId) || contentId <= 0) {
@@ -93,12 +94,13 @@ export async function createDiscussion(event: H3Event) {
   const input = await readValidated(event, discussionSchema)
 
   return withTransaction(async (client) => {
+    const topicId = await validateTopicSelection(client, input.topicId, input.subtopicId, 'discussion')
     const content = await client.query(
       `INSERT INTO contents(owner_id, kind, status, published_at)
        VALUES($1,'discussion','published',now()) RETURNING id`,
       [auth.user.id]
     )
-    await client.query('INSERT INTO content_topics(content_id, topic_id) VALUES($1,$2)', [content.rows[0].id, input.subtopicId || input.topicId])
+    await client.query('INSERT INTO content_topics(content_id, topic_id) VALUES($1,$2)', [content.rows[0].id, topicId])
     await client.query(
       `INSERT INTO content_revisions(content_id, revision_no, title, summary, body, state)
        VALUES($1,1,$2,$3,$4,'published')`,

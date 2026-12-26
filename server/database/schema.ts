@@ -10,9 +10,11 @@ import {
   primaryKey,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
   varchar
 } from 'drizzle-orm/pg-core'
+import { sql } from 'drizzle-orm'
 
 export const users = pgTable('users', {
   id: bigint('id', { mode: 'number' }).generatedAlwaysAsIdentity().primaryKey(),
@@ -164,9 +166,12 @@ export const auditContexts = pgTable('audit_contexts', {
 export const topics = pgTable('topics', {
   id: bigint('id', { mode: 'number' }).generatedAlwaysAsIdentity().primaryKey(),
   parentId: bigint('parent_id', { mode: 'number' }).references(() => topics.id, { onDelete: 'restrict' }),
-  nameId: varchar('name_id', { length: 100 }).notNull().unique(),
-  nameEn: varchar('name_en', { length: 100 }).notNull().unique()
-})
+  nameId: varchar('name_id', { length: 50 }).notNull().unique(),
+  nameEn: varchar('name_en', { length: 50 }).notNull().unique()
+}, (table) => [
+  uniqueIndex('topics_name_id_lower_uidx').on(sql`lower(${table.nameId})`),
+  uniqueIndex('topics_name_en_lower_uidx').on(sql`lower(${table.nameEn})`)
+])
 
 export const topicScopes = pgTable('topic_scopes', {
   topicId: bigint('topic_id', { mode: 'number' }).notNull().references(() => topics.id, { onDelete: 'cascade' }),

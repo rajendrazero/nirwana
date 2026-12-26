@@ -621,6 +621,10 @@ test('moderation reports, authorization, takedowns, audit, and comments work end
       const topic = await client.query(
         `INSERT INTO topics(name_id,name_en) VALUES('Workflow Topic','Workflow Topic') RETURNING id`
       )
+      await client.query(
+        'INSERT INTO topic_scopes(topic_id,kind) VALUES($1,$2)',
+        [topic.rows[0].id, 'article']
+      )
       const articleInput = {
         title: 'Workflow Review Article',
         topicId: Number(topic.rows[0].id),
@@ -834,6 +838,204 @@ test('moderation reports, authorization, takedowns, audit, and comments work end
       )
       assert.equal(savedReport.rows[0].status, 'published')
       assert.equal(savedReport.rows[0].summary, reportSummary)
+    })
+
+    await t.test('topic scopes, hierarchy, uniqueness, references, and audit are enforced', async () => {
+      const articleManagerId = await createUser('topic_article_manager')
+      const discussionManagerId = await createUser('topic_discussion_manager')
+      await client.query(
+        `INSERT INTO permissions(code,module,name_id,name_en,is_default,lock_state) VALUES
+          ('ART-09','article','Kelola tema artikel','Manage article topics',false,'editable'),
+          ('DSK-06','discussion','Kelola tema diskusi','Manage discussion topics',false,'editable')
+         ON CONFLICT (code) DO NOTHING`
+      )
+      await client.query(
+        `INSERT INTO user_permissions(user_id,code) VALUES
+          ($1,'ART-09'),($2,'DSK-06'),($1,'ART-03')`,
+        [articleManagerId, discussionManagerId]
+      )
+
+      const anonymous = await request('/api/admin/topics')
+      assert.equal(anonymous.status, 401)
+      const denied = await request('/api/admin/topics', { user: 'reporter' })
+      assert.equal(denied.status, 403)
+
+      const forbiddenScope = await request('/api/admin/topics', {
+        method: 'POST',
+        user: 'topic_article_manager',
+        body: { nameId: 'Forbidden Topic', nameEn: 'Forbidden Topic', scopes: ['discussion'] }
+      })
+      assert.equal(forbiddenScope.status, 403)
+
+      const topicInput = {
+        nameId: 'Literasi Komunitas',
+        nameEn: 'Community Literacy',
+        parentId: null,
+        scopes: ['article']
+      }
+      const created = await request('/api/admin/topics', {
+        method: 'POST',
+        user: 'topic_article_manager',
+        body: topicInput
+      })
+      assert.equal(created.status, 200, JSON.stringify(created.body))
+      const topicId = Number(created.body.data.id)
+
+      const duplicate = await request('/api/admin/topics', {
+        method: 'POST',
+        user: 'topic_article_manager',
+        body: { ...topicInput, nameId: topicInput.nameId.toLowerCase() }
+      })
+      assert.equal(duplicate.status, 409)
+
+      const publicArticleTopics = await request('/api/topics?kind=article')
+      assert.equal(publicArticleTopics.status, 200, `${JSON.stringify(publicArticleTopics.body)}\n${serverOutput}`)
+      assert.equal(publicArticleTopics.body.data.some((topic) => Number(topic.id) === topicId), true)
+      const invalidKind = await request('/api/topics?kind=poll')
+      assert.equal(invalidKind.status, 422)
+
+      const childInput = {
+        nameId: 'Puisi Komunitas',
+        nameEn: 'Community Poetry',
+        parentId: topicId,
+        scopes: ['article']
+      }
+      const child = await request('/api/admin/topics', {
+        method: 'POST',
+        user: 'topic_article_manager',
+        body: childInput
+      })
+      assert.equal(child.status, 200, JSON.stringify(child.body))
+      const childId = Number(child.body.data.id)
+
+      const sharedRoot = await request('/api/admin/topics', {
+        method: 'POST',
+        user: 'test_admin',
+        body: {
+          nameId: 'Tema Bersama',
+          nameEn: 'Shared Theme',
+          parentId: null,
+          scopes: ['article', 'discussion']
+        }
+      })
+      assert.equal(sharedRoot.status, 200, JSON.stringify(sharedRoot.body))
+      const sharedChild = await request('/api/admin/topics', {
+        method: 'POST',
+        user: 'topic_article_manager',
+        body: {
+          nameId: 'Subtema Artikel',
+          nameEn: 'Article Subtopic',
+          parentId: Number(sharedRoot.body.data.id),
+          scopes: ['article']
+        }
+      })
+      assert.equal(sharedChild.status, 200, JSON.stringify(sharedChild.body))
+      const manageableTopics = await request('/api/admin/topics', { user: 'topic_article_manager' })
+      const hiddenParent = manageableTopics.body.data.topics.find(
+        (item) => Number(item.id) === Number(sharedRoot.body.data.id)
+      )
+      const manageableChild = manageableTopics.body.data.topics.find(
+        (item) => Number(item.id) === Number(sharedChild.body.data.id)
+      )
+      assert.equal(hiddenParent.editable, false)
+      assert.equal(manageableChild.editable, true)
+
+      const mismatchedSubtopic = await request('/api/contents', {
+        method: 'POST',
+        user: 'topic_article_manager',
+        body: {
+          title: 'Invalid Topic Pair Article',
+          topicId: Number((await client.query(
+            `SELECT id FROM topics WHERE name_id='Workflow Topic'`
+          )).rows[0].id),
+          subtopicId: childId,
+          summary: 'A valid summary for an article with mismatched topic hierarchy.',
+          body: 'A'.repeat(120)
+        }
+      })
+      assert.equal(mismatchedSubtopic.status, 422)
+
+      const nested = await request('/api/admin/topics', {
+        method: 'POST',
+        user: 'topic_article_manager',
+        body: { ...childInput, nameId: 'Nested Topic', nameEn: 'Nested Topic', parentId: childId }
+      })
+      assert.equal(nested.status, 404)
+
+      const noDiscussionPermission = await request(`/api/admin/topics/${topicId}`, {
+        method: 'PUT',
+        user: 'topic_article_manager',
+        body: {
+          ...topicInput,
+          scopes: ['article', 'discussion'],
+          expectedNameId: topicInput.nameId,
+          expectedNameEn: topicInput.nameEn,
+          expectedParentId: null,
+          expectedScopes: ['article']
+        }
+      })
+      assert.equal(noDiscussionPermission.status, 403)
+
+      const article = await request('/api/contents', {
+        method: 'POST',
+        user: 'topic_article_manager',
+        body: {
+          title: 'Topic Reference Article',
+          topicId,
+          summary: 'A valid summary for the article attached to a managed topic.',
+          body: 'A'.repeat(120)
+        }
+      })
+      assert.equal(article.status, 200, JSON.stringify(article.body))
+
+      const staleUpdate = await request(`/api/admin/topics/${topicId}`, {
+        method: 'PUT',
+        user: 'test_admin',
+        body: {
+          ...topicInput,
+          nameId: 'Updated Community Literacy',
+          expectedNameId: 'Incorrect baseline',
+          expectedNameEn: topicInput.nameEn,
+          expectedParentId: null,
+          expectedScopes: ['article']
+        }
+      })
+      assert.equal(staleUpdate.status, 409)
+
+      const removeUsedScope = await request(`/api/admin/topics/${topicId}`, {
+        method: 'PUT',
+        user: 'test_admin',
+        body: {
+          ...topicInput,
+          scopes: ['discussion'],
+          expectedNameId: topicInput.nameId,
+          expectedNameEn: topicInput.nameEn,
+          expectedParentId: null,
+          expectedScopes: ['article']
+        }
+      })
+      assert.equal(removeUsedScope.status, 409)
+
+      const deleteParent = await request(`/api/admin/topics/${topicId}`, {
+        method: 'DELETE',
+        user: 'test_admin'
+      })
+      assert.equal(deleteParent.status, 409)
+
+      const deleteChild = await request(`/api/admin/topics/${childId}`, {
+        method: 'DELETE',
+        user: 'topic_article_manager'
+      })
+      assert.equal(deleteChild.status, 200, JSON.stringify(deleteChild.body))
+
+      const audited = await client.query(
+        `SELECT count(*)::int AS count
+         FROM audit_entries
+         WHERE actor_ref=(SELECT actor_ref FROM actor_identities WHERE user_id=$1)
+           AND action_code IN ('TOPIC_CREATE','TOPIC_UPDATE','TOPIC_DELETE')`,
+        [articleManagerId]
+      )
+      assert.equal(audited.rows[0].count, 4)
     })
 
     await t.test('admin activity log filters, exports, and flags repeated failed sign-ins', async () => {
