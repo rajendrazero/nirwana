@@ -92,8 +92,14 @@ export const actions = pgTable('actions', {
   category: varchar('category', { length: 30 }).notNull()
 })
 
-export const auditEntries = pgTable('audit_entries', {
+export const auditChain = pgTable('audit_chain', {
   seq: bigint('seq', { mode: 'number' }).generatedAlwaysAsIdentity().primaryKey(),
+  entryHash: text('entry_hash').notNull().unique(),
+  prevHash: text('prev_hash')
+})
+
+export const auditEntries = pgTable('audit_entries', {
+  seq: bigint('seq', { mode: 'number' }).primaryKey().references(() => auditChain.seq, { onDelete: 'restrict' }),
   at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
   actorRef: uuid('actor_ref').notNull(),
   actionCode: varchar('action_code', { length: 20 }).notNull().references(() => actions.code),
@@ -246,6 +252,35 @@ export const pollOptions = pgTable('poll_options', {
 }, (table) => [
   primaryKey({ columns: [table.pollId, table.optionNo] })
 ])
+
+export const memberships = pgTable('memberships', {
+  userId: bigint('user_id', { mode: 'number' }).notNull().references(() => users.id, { onDelete: 'cascade' }),
+  consentedAt: timestamp('consented_at', { withTimezone: true }).notNull().defaultNow(),
+  consentVersion: integer('consent_version').notNull().default(1),
+  withdrawnAt: timestamp('withdrawn_at', { withTimezone: true })
+}, (table) => [
+  primaryKey({ columns: [table.userId, table.consentedAt] }),
+  index('memberships_active_user').on(table.userId)
+])
+
+export const regions = pgTable('regions', {
+  code: varchar('code', { length: 20 }).primaryKey(),
+  name: varchar('name', { length: 150 }).notNull(),
+  parentCode: varchar('parent_code', { length: 20 }).references(() => regions.code, { onDelete: 'restrict' })
+})
+
+export const addresses = pgTable('addresses', {
+  userId: bigint('user_id', { mode: 'number' }).primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  regionCode: varchar('region_code', { length: 20 }).notNull().references(() => regions.code),
+  postalCode: varchar('postal_code', { length: 5 }).notNull(),
+  streetEnc: text('street_enc').notNull(),
+  rtEnc: text('rt_enc'),
+  rwEnc: text('rw_enc'),
+  landmarkEnc: text('landmark_enc'),
+  latEnc: text('lat_enc').notNull(),
+  lngEnc: text('lng_enc').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+})
 
 export const collabDetails = pgTable('collab_details', {
   contentId: bigint('content_id', { mode: 'number' }).primaryKey().references(() => contents.id, { onDelete: 'cascade' }),

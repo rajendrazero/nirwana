@@ -92,6 +92,12 @@ try {
   `)
 
   await client.query(`
+    INSERT INTO regions (code, name, parent_code) VALUES
+      ('ID','Indonesia',NULL)
+    ON CONFLICT (code) DO UPDATE SET name=EXCLUDED.name
+  `)
+
+  await client.query(`
     INSERT INTO topics (name_id, name_en) VALUES
       ('Sastra','Literature'),
       ('Budaya','Culture'),

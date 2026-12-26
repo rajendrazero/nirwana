@@ -126,6 +126,19 @@ export const reportSchema = z.object({
   body: z.string().trim().min(100).max(50_000)
 })
 
+export const addressSchema = z.object({
+  regionCode: z.string().trim().min(1).max(20),
+  postalCode: z.string().regex(/^\d{5}$/),
+  street: z.string().trim().min(5).max(150),
+  rt: z.string().regex(/^\d{1,3}$/).optional(),
+  rw: z.string().regex(/^\d{1,3}$/).optional(),
+  landmark: z.string().trim().max(100).optional(),
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+  consent: z.literal(true),
+  password: z.string().min(12).max(128)
+})
+
 export const voteSchema = z.object({
   optionNo: z.number().int().positive()
 })
