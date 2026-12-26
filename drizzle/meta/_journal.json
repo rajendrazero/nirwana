@@ -64,6 +64,13 @@
       "when": 1798308655095,
       "tag": "0008_moderation_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798311378572,
+      "tag": "0009_blushing_goblin_queen",
+      "breakpoints": true
     }
   ]
 }

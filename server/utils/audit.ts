@@ -5,19 +5,25 @@ import type { PoolClient } from 'pg'
 export async function writeAuditEntry(
   event: H3Event,
   client: PoolClient,
-  userId: number,
+  userId: number | null,
   actionCode: string,
   targetType: string,
-  targetId: number
+  targetId: number | string | null,
+  succeeded = true
 ) {
   await client.query('SELECT pg_advisory_xact_lock(731042::bigint)')
-  const identity = await client.query('SELECT actor_ref FROM actor_identities WHERE user_id=$1', [userId])
-  const actorRef = identity.rows[0]?.actor_ref || randomUUID()
-  if (!identity.rows[0]) {
-    await client.query(
-      'INSERT INTO actor_identities(actor_ref,user_id) VALUES($1,$2)',
-      [actorRef, userId]
-    )
+  let actorRef: string
+  if (userId === null) {
+    actorRef = randomUUID()
+  } else {
+    const identity = await client.query('SELECT actor_ref FROM actor_identities WHERE user_id=$1', [userId])
+    actorRef = identity.rows[0]?.actor_ref || randomUUID()
+    if (!identity.rows[0]) {
+      await client.query(
+        'INSERT INTO actor_identities(actor_ref,user_id) VALUES($1,$2)',
+        [actorRef, userId]
+      )
+    }
   }
 
   const previous = await client.query('SELECT entry_hash FROM audit_chain ORDER BY seq DESC LIMIT 1')
@@ -28,8 +34,8 @@ export async function writeAuditEntry(
   )
   const entry = await client.query(
     `INSERT INTO audit_entries(seq,at,actor_ref,action_code,target_type,target_id,success)
-     VALUES($1,now(),$2,$3,$4,$5,true) RETURNING at`,
-    [chain.rows[0].seq, actorRef, actionCode, targetType, String(targetId)]
+     VALUES($1,now(),$2,$3,$4,$5,$6) RETURNING at`,
+    [chain.rows[0].seq, actorRef, actionCode, targetType, targetId === null ? null : String(targetId), succeeded]
   )
   const ip = event.node.req.socket.remoteAddress || null
   const device = getHeader(event, 'user-agent') || null
@@ -40,8 +46,8 @@ export async function writeAuditEntry(
     actorRef,
     actionCode,
     targetType,
-    targetId: String(targetId),
-    success: true,
+    targetId: targetId === null ? null : String(targetId),
+    success: succeeded,
     ip,
     device
   })).digest('hex')

@@ -51,7 +51,10 @@ function run(command, args, extraEnv = {}) {
     encoding: 'utf8'
   })
   if (result.status !== 0) {
-    throw new Error(`${command} failed:\n${result.stdout}\n${result.stderr}`)
+    throw new Error(
+      `${command} failed (status ${result.status}, signal ${result.signal}):\n` +
+      `stdout=${JSON.stringify(result.stdout)}\nstderr=${JSON.stringify(result.stderr)}`
+    )
   }
   return result.stdout
 }
@@ -291,15 +294,16 @@ test('moderation reports, authorization, takedowns, audit, and comments work end
       const reports = await client.query('SELECT status FROM content_reports WHERE content_id=$1', [articleId])
       assert.equal(reports.rows[0].status, 'closed')
       const audit = await client.query(
-        `SELECT a.action_code,c.entry_hash,c.prev_hash
+        `SELECT a.action_code,c.entry_hash,c.prev_hash,previous.entry_hash AS linked_prev_hash
          FROM audit_entries a JOIN audit_chain c ON c.seq=a.seq
+         LEFT JOIN audit_chain previous ON previous.entry_hash=c.prev_hash
          WHERE a.target_type='content' AND a.target_id=$1
          ORDER BY a.seq`,
         [String(articleId)]
       )
       assert.deepEqual(audit.rows.map((row) => row.action_code), ['CONTENT_REPORT', 'MODERATION_TAKEDOWN'])
       assert.equal(audit.rows.every((row) => row.entry_hash.length === 64), true)
-      assert.equal(audit.rows[1].prev_hash, audit.rows[0].entry_hash)
+      assert.deepEqual(audit.rows[1].prev_hash, audit.rows[1].linked_prev_hash)
 
       const repeated = await request(`/api/admin/moderation/content/${articleId}`, {
         method: 'POST',
@@ -582,6 +586,53 @@ test('moderation reports, authorization, takedowns, audit, and comments work end
         [adminId]
       )
       assert.ok(audit.rows[0].count >= 8)
+    })
+
+    await t.test('admin activity log filters, exports, and flags repeated failed sign-ins', async () => {
+      const anonymous = await request('/api/admin/audit')
+      assert.equal(anonymous.status, 401)
+
+      const forbidden = await request('/api/admin/audit', { user: 'reporter' })
+      assert.equal(forbidden.status, 403)
+
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        const failedLogin = await request('/api/auth/login', {
+          method: 'POST',
+          body: { login: `unknown-audit-user-${attempt}`, password: 'valid-length-test-password' }
+        })
+        assert.equal(failedLogin.status, 401)
+      }
+
+      const currentDate = await client.query('SELECT current_date::text AS today')
+      const range = `from=${currentDate.rows[0].today}&to=${currentDate.rows[0].today}`
+      const filtered = await request(`/api/admin/audit?${range}&category=account&result=denied`, {
+        user: 'test_admin'
+      })
+      assert.equal(filtered.status, 200, `${JSON.stringify(filtered.body)}\n${serverOutput}`)
+      assert.ok(filtered.body.data.total >= 5, JSON.stringify(filtered.body.data))
+      assert.ok(filtered.body.data.rows.every((row) => row.category === 'account' && !row.success))
+      assert.ok(filtered.body.data.alerts.some((alert) => alert.failures >= 5 && alert.ip))
+
+      const invalidRange = await request('/api/admin/audit?from=2025-01-01&to=2026-12-27', {
+        user: 'test_admin'
+      })
+      assert.equal(invalidRange.status, 422)
+
+      const exportResult = await request(`/api/admin/audit?${range}&category=account&result=denied&export=true`, {
+        user: 'test_admin'
+      })
+      assert.equal(exportResult.status, 200)
+      assert.equal(exportResult.body.data.truncated, false)
+      assert.ok(exportResult.body.data.rows.length >= 5)
+
+      const loginFailures = await client.query(
+        `SELECT entry.target_id,entry.success,context.ip::text AS ip
+         FROM audit_entries entry
+         JOIN audit_contexts context ON context.seq=entry.seq
+         WHERE entry.action_code='AUTH_LOGIN' AND entry.success=false
+         ORDER BY entry.seq DESC LIMIT 5`
+      )
+      assert.equal(loginFailures.rows.every((row) => row.target_id === null && row.ip), true)
     })
   } finally {
     if (server && server.exitCode === null) {

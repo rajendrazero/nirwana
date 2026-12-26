@@ -6,6 +6,7 @@ import {
   reviewSchema,
   submitSchema
 } from '../../shared/schemas/index'
+import { writeAuditEntry } from '../utils/audit'
 
 export async function listPublished(event: H3Event, kind: string, page: number) {
   const safeKind = ['article'].includes(kind) ? kind : 'article'
@@ -49,6 +50,7 @@ export async function createContent(event: H3Event) {
     for (const url of input.sources) {
       await client.query('INSERT INTO content_sources(content_id, revision_no, url) VALUES($1,1,$2)', [content.rows[0].id, url])
     }
+    await writeAuditEntry(event, client, auth.user.id, 'CONTENT_CREATE', 'content', Number(content.rows[0].id))
     return success(event, { id: content.rows[0].id, status: 'draft' })
   })
 }
@@ -85,6 +87,7 @@ export async function createLiteraryWork(event: H3Event) {
       )
     }
 
+    await writeAuditEntry(event, client, auth.user.id, 'CONTENT_CREATE', 'content', Number(content.rows[0].id))
     return success(event, { id: content.rows[0].id, status: 'draft' })
   })
 }
@@ -138,12 +141,13 @@ export async function submitContent(event: H3Event) {
       await client.query('INSERT INTO content_sources(content_id, revision_no, url) VALUES($1,$2,$3)', [id, revisionNo, url])
     }
 
+    await writeAuditEntry(event, client, auth.user.id, 'CONTENT_SUBMIT', 'content', id)
     return success(event, { revisionNo, state: 'waiting' })
   })
 }
 
 export async function reviewContent(event: H3Event) {
-  requirePermission(event, 'ART-11')
+  const auth = requirePermission(event, 'ART-11')
   const id = Number(getRouterParam(event, 'id'))
   if (!Number.isInteger(id) || id <= 0) throw createError({ statusCode: 422, statusMessage: 'VALIDATION' })
   const input = await readValidated(event, reviewSchema)
@@ -160,7 +164,7 @@ export async function reviewContent(event: H3Event) {
       `INSERT INTO reviews(content_id, revision_no, reviewer_id, approved, reason)
        VALUES($1,$2,$3,$4,$5)
        ON CONFLICT (content_id, revision_no) DO NOTHING`,
-      [id, input.revisionNo, requireAuth(event).user.id, input.approved, input.reason || null]
+      [id, input.revisionNo, auth.user.id, input.approved, input.reason || null]
     )
 
     const state = input.approved ? 'published' : 'rejected'
@@ -183,6 +187,7 @@ export async function reviewContent(event: H3Event) {
       [id, state]
     )
 
+    await writeAuditEntry(event, client, auth.user.id, 'CONTENT_REVIEW', 'content', id)
     return success(event, { state })
   })
 }
@@ -192,12 +197,14 @@ export async function removeContent(event: H3Event) {
   const id = Number(getRouterParam(event, 'id'))
   if (!Number.isInteger(id) || id <= 0) throw createError({ statusCode: 422, statusMessage: 'VALIDATION' })
 
-  const content = await useDatabase().query('SELECT owner_id FROM contents WHERE id = $1', [id])
-  if (!content.rows[0]) throw createError({ statusCode: 404, statusMessage: 'NOT_FOUND' })
-  if (content.rows[0].owner_id !== auth.user.id && !auth.permissions.includes('ART-08')) {
-    throw createError({ statusCode: 403, statusMessage: 'FORBIDDEN' })
-  }
-
-  await useDatabase().query('DELETE FROM contents WHERE id = $1', [id])
+  await withTransaction(async (client) => {
+    const content = await client.query('SELECT owner_id FROM contents WHERE id = $1 FOR UPDATE', [id])
+    if (!content.rows[0]) throw createError({ statusCode: 404, statusMessage: 'NOT_FOUND' })
+    if (Number(content.rows[0].owner_id) !== auth.user.id && !auth.permissions.includes('ART-08')) {
+      throw createError({ statusCode: 403, statusMessage: 'FORBIDDEN' })
+    }
+    await client.query('DELETE FROM contents WHERE id = $1', [id])
+    await writeAuditEntry(event, client, auth.user.id, 'CONTENT_DELETE', 'content', id)
+  })
   return success(event, { deleted: true })
 }

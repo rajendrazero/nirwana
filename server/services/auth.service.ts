@@ -19,6 +19,7 @@ import {
   verifyPassword,
   verifyTotp
 } from '../utils/crypto'
+import { writeAuditEntry } from '../utils/audit'
 import { ensureEmailConfigured, sendSystemEmail } from './email.service'
 
 export async function registerAccount(event: H3Event) {
@@ -88,6 +89,7 @@ export async function registerAccount(event: H3Event) {
       [hashToken(verificationToken), user.rows[0].id]
     )
 
+    await writeAuditEntry(event, client, Number(user.rows[0].id), 'AUTH_REGISTER', 'user', Number(user.rows[0].id))
     return user.rows[0]
   })
 
@@ -131,10 +133,16 @@ export async function loginAccount(event: H3Event) {
 
   const user = result.rows[0]
   if (!user || !(await verifyPassword(user.password_hash, input.password))) {
+    await withTransaction((client) =>
+      writeAuditEntry(event, client, null, 'AUTH_LOGIN', 'auth', null, false)
+    )
     throw createError({ statusCode: 401, statusMessage: 'UNAUTHORIZED' })
   }
 
   if (user.status !== 'active' && !user.is_admin) {
+    await withTransaction((client) =>
+      writeAuditEntry(event, client, null, 'AUTH_LOGIN', 'auth', null, false)
+    )
     throw createError({ statusCode: 403, statusMessage: 'FORBIDDEN' })
   }
 
@@ -151,23 +159,37 @@ export async function loginAccount(event: H3Event) {
     [user.id]
   )
   if (requiresTwoStep && !totp.rows[0]) {
+    await withTransaction((client) =>
+      writeAuditEntry(event, client, null, 'AUTH_LOGIN', 'auth', null, false)
+    )
     throw createError({ statusCode: 403, statusMessage: 'FORBIDDEN' })
   }
   if (totp.rows[0]) {
-    if (!input.otp) throw createError({ statusCode: 401, statusMessage: 'UNAUTHORIZED' })
+    if (!input.otp) {
+      await withTransaction((client) =>
+        writeAuditEntry(event, client, null, 'AUTH_LOGIN', 'auth', null, false)
+      )
+      throw createError({ statusCode: 401, statusMessage: 'UNAUTHORIZED' })
+    }
     const secretEnc = Buffer.from(totp.rows[0].secret_enc, 'base64')
     if (!verifyTotp(secretEnc, input.otp)) {
+      await withTransaction((client) =>
+        writeAuditEntry(event, client, null, 'AUTH_LOGIN', 'auth', null, false)
+      )
       throw createError({ statusCode: 401, statusMessage: 'UNAUTHORIZED' })
     }
   }
 
   const token = newToken()
   const lifetime = user.is_admin ? 30 * 60 : 30 * 24 * 60 * 60
-  await useDatabase().query(
-    `INSERT INTO sessions(token_hash, user_id, device, expires_at)
-     VALUES($1,$2,$3,now() + ($4::int * interval '1 second'))`,
-    [hashToken(token), user.id, getHeader(event, 'user-agent') || null, lifetime]
-  )
+  await withTransaction(async (client) => {
+    await client.query(
+      `INSERT INTO sessions(token_hash, user_id, device, expires_at)
+       VALUES($1,$2,$3,now() + ($4::int * interval '1 second'))`,
+      [hashToken(token), user.id, getHeader(event, 'user-agent') || null, lifetime]
+    )
+    await writeAuditEntry(event, client, Number(user.id), 'AUTH_LOGIN', 'auth', null)
+  })
 
   setCookie(event, 'nirwana_session', token, {
     httpOnly: true,
@@ -189,9 +211,10 @@ export async function loginAccount(event: H3Event) {
 export async function logoutAccount(event: H3Event) {
   const auth = requireAuth(event)
   const token = getCookie(event, 'nirwana_session')
-  if (token) {
-    await useDatabase().query('DELETE FROM sessions WHERE token_hash = $1', [hashToken(token)])
-  }
+  await withTransaction(async (client) => {
+    if (token) await client.query('DELETE FROM sessions WHERE token_hash = $1', [hashToken(token)])
+    await writeAuditEntry(event, client, auth.user.id, 'AUTH_LOGOUT', 'auth', null)
+  })
   deleteCookie(event, 'nirwana_session', { path: '/' })
   return success(event, { userId: auth.user.id })
 }
@@ -229,6 +252,7 @@ export async function verifyEmailAccount(event: H3Event) {
       `UPDATE auth_tokens SET used_at=now() WHERE token_hash=$1`,
       [tokenHash]
     )
+    await writeAuditEntry(event, client, Number(token.rows[0].user_id), 'EMAIL_VERIFY', 'user', null)
     return success(event, { status })
   })
 }
@@ -267,6 +291,7 @@ export async function resendVerificationEmail(event: H3Event) {
           [hashToken(guardianToken), result.rows[0].id]
         )
       }
+      await writeAuditEntry(event, client, Number(result.rows[0].id), 'EMAIL_VERIFY_RESEND', 'user', null)
     })
 
     const siteUrl = useRuntimeConfig().public.siteUrl
@@ -310,6 +335,7 @@ export async function approveGuardianAccount(event: H3Event) {
       'UPDATE auth_tokens SET used_at=now() WHERE token_hash=$1',
       [tokenHash]
     )
+    await writeAuditEntry(event, client, Number(token.rows[0].user_id), 'GUARDIAN_APPROVAL', 'user', null)
     return success(event, { status: 'approved' })
   })
 }
@@ -334,6 +360,7 @@ export async function requestPasswordReset(event: H3Event) {
          VALUES($1,$2,'reset_password',now()+interval '15 minutes')`,
         [hashToken(token), user.rows[0].id]
       )
+      await writeAuditEntry(event, client, Number(user.rows[0].id), 'PW_RESET_REQUEST', 'auth', null)
     })
     const siteUrl = useRuntimeConfig().public.siteUrl
     await sendSystemEmail({
@@ -372,6 +399,7 @@ export async function resetPasswordAccount(event: H3Event) {
       'DELETE FROM sessions WHERE user_id=$1',
       [token.rows[0].user_id]
     )
+    await writeAuditEntry(event, client, Number(token.rows[0].user_id), 'PW_RESET', 'user', null)
     return success(event, { reset: true })
   })
 }
@@ -389,10 +417,13 @@ export async function setupTotpAccount(event: H3Event) {
     }
   } else {
     const secret = newTotpSecret()
-    await useDatabase().query(
-      'INSERT INTO user_totp(user_id,secret_enc,enabled_at) VALUES($1,$2,NULL)',
-      [auth.user.id, encryptSensitive(secret).toString('base64')]
-    )
+    await withTransaction(async (client) => {
+      await client.query(
+        'INSERT INTO user_totp(user_id,secret_enc,enabled_at) VALUES($1,$2,NULL)',
+        [auth.user.id, encryptSensitive(secret).toString('base64')]
+      )
+      await writeAuditEntry(event, client, auth.user.id, 'TOTP_SETUP', 'auth', null)
+    })
     existing = await useDatabase().query(
       'SELECT secret_enc,enabled_at FROM user_totp WHERE user_id=$1',
       [auth.user.id]
@@ -409,9 +440,9 @@ export async function setupTotpAccount(event: H3Event) {
     throw createError({ statusCode: 401, statusMessage: 'UNAUTHORIZED' })
   }
 
-  await useDatabase().query(
-    'UPDATE user_totp SET enabled_at=now() WHERE user_id=$1',
-    [auth.user.id]
-  )
+  await withTransaction(async (client) => {
+    await client.query('UPDATE user_totp SET enabled_at=now() WHERE user_id=$1', [auth.user.id])
+    await writeAuditEntry(event, client, auth.user.id, 'TOTP_ENABLE', 'auth', null)
+  })
   return success(event, { enabled: true })
 }

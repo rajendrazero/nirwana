@@ -146,13 +146,18 @@ export const auditEntries = pgTable('audit_entries', {
   targetType: varchar('target_type', { length: 40 }).notNull(),
   targetId: text('target_id'),
   success: boolean('success').notNull()
-})
+}, (table) => [
+  index('audit_entries_at_seq_idx').on(table.at, table.seq),
+  index('audit_entries_filter_idx').on(table.actionCode, table.success, table.at)
+])
 
 export const auditContexts = pgTable('audit_contexts', {
   seq: bigint('seq', { mode: 'number' }).primaryKey().references(() => auditEntries.seq, { onDelete: 'restrict' }),
   ip: inet('ip'),
   device: text('device')
-})
+}, (table) => [
+  index('audit_contexts_ip_idx').on(table.ip)
+])
 
 export const topics = pgTable('topics', {
   id: bigint('id', { mode: 'number' }).generatedAlwaysAsIdentity().primaryKey(),

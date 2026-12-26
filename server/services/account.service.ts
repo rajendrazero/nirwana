@@ -46,6 +46,7 @@ export async function saveAddress(event: H3Event) {
         encryptSensitive(String(input.lng)).toString('base64')
       ]
     )
+    await writeAuditEntry(event, client, auth.user.id, 'ADDRESS_UPDATE', 'address', auth.user.id)
   })
 
   return success(event, { member: true })
@@ -62,6 +63,7 @@ export async function withdrawMembership(event: H3Event) {
       [auth.user.id]
     )
     await client.query('DELETE FROM addresses WHERE user_id = $1', [auth.user.id])
+    await writeAuditEntry(event, client, auth.user.id, 'ADDRESS_WITHDRAW', 'address', auth.user.id)
   })
 
   return success(event, { member: false })

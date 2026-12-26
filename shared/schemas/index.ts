@@ -112,6 +112,26 @@ export const removeRoleSchema = z.object({
   otp: z.string().regex(/^\d{6}$/)
 })
 
+export const auditFilterSchema = z.object({
+  from: z.iso.date().optional(),
+  to: z.iso.date().optional(),
+  actor: z.string().trim().min(2).max(100).optional(),
+  category: z.enum(['account', 'permission', 'content', 'interaction', 'system']).optional(),
+  result: z.enum(['success', 'denied']).optional(),
+  page: z.coerce.number().int().min(1).max(100_000).default(1),
+  export: z.enum(['true', 'false']).default('false')
+}).refine((value) => {
+  if (!value.from || !value.to) return true
+  const start = new Date(`${value.from}T00:00:00Z`)
+  const year = start.getUTCFullYear()
+  const month = start.getUTCMonth() + 1
+  const day = start.getUTCDate()
+  const finalDay = new Date(Date.UTC(year + 1, month, 0)).getUTCDate()
+  const latestAllowed = Date.UTC(year + 1, month - 1, Math.min(day, finalDay))
+  const requestedEnd = Date.parse(`${value.to}T00:00:00Z`)
+  return requestedEnd >= Date.parse(`${value.from}T00:00:00Z`) && requestedEnd <= latestAllowed
+}, { message: 'Rentang tanggal maksimal 12 bulan dan tanggal akhir tidak boleh sebelum tanggal awal' })
+
 export const createContentSchema = z.object({
   title: z.string().trim().min(5).max(150),
   topicId: z.number().int().positive(),

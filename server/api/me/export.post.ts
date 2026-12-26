@@ -1,4 +1,5 @@
 import { exportAccountSchema } from '../../../shared/schemas/index'
+import { writeAuditEntry } from '../../utils/audit'
 
 export default defineEventHandler((event) => defineApi(event, async () => {
   const auth = requireAuth(event)
@@ -85,6 +86,10 @@ export default defineEventHandler((event) => defineApi(event, async () => {
   ])
   const addressRow = address.rows[0]
   const decode = (value: string | null) => value ? decryptSensitive(Buffer.from(value, 'base64')) : null
+
+  await withTransaction((client) =>
+    writeAuditEntry(event, client, auth.user.id, 'DATA_EXPORT', 'user', auth.user.id)
+  )
 
   return success(event, {
     exportedAt: new Date().toISOString(),

@@ -1,5 +1,6 @@
 import type { H3Event } from 'h3'
 import { commentSchema, discussionSchema, pollSchema, voteSchema } from '../../shared/schemas/index'
+import { writeAuditEntry } from '../utils/audit'
 
 export async function listComments(event: H3Event, contentId: number) {
   if (!Number.isInteger(contentId) || contentId <= 0) {
@@ -82,6 +83,7 @@ export async function createComment(event: H3Event) {
       await client.query('INSERT INTO root_comments(comment_id, content_id) VALUES($1,$2)', [comment.rows[0].id, input.contentId])
     }
 
+    await writeAuditEntry(event, client, auth.user.id, 'COMMENT_CREATE', 'comment', Number(comment.rows[0].id))
     return success(event, { id: comment.rows[0].id })
   })
 }
@@ -102,6 +104,7 @@ export async function createDiscussion(event: H3Event) {
        VALUES($1,1,$2,$3,$4,'published')`,
       [content.rows[0].id, input.title, input.body.slice(0, 200), input.body]
     )
+    await writeAuditEntry(event, client, auth.user.id, 'DISCUSSION_CREATE', 'content', Number(content.rows[0].id))
     return success(event, { id: content.rows[0].id, status: 'published' })
   })
 }
@@ -132,6 +135,7 @@ export async function createPoll(event: H3Event) {
       await client.query('INSERT INTO poll_options(poll_id, option_no, label) VALUES($1,$2,$3)', [content.rows[0].id, index + 1, label])
     }
 
+    await writeAuditEntry(event, client, auth.user.id, 'POLL_CREATE', 'content', Number(content.rows[0].id))
     return success(event, { id: content.rows[0].id, status: 'published' })
   })
 }
@@ -166,6 +170,7 @@ export async function castVote(event: H3Event) {
        VALUES($1,$2,$3)`,
       [pollId, auth.user.id, input.optionNo]
     )
+    await writeAuditEntry(event, client, auth.user.id, 'POLL_VOTE', 'poll', pollId)
   })
 
   return success(event, { voted: true })
@@ -176,10 +181,12 @@ export async function removeComment(event: H3Event) {
   const id = Number(getRouterParam(event, 'id'))
   if (!Number.isInteger(id) || id <= 0) throw createError({ statusCode: 422, statusMessage: 'VALIDATION' })
 
-  const comment = await useDatabase().query('SELECT author_id FROM comments WHERE id = $1', [id])
-  if (!comment.rows[0]) throw createError({ statusCode: 404, statusMessage: 'NOT_FOUND' })
-  if (comment.rows[0].author_id !== auth.user.id) throw createError({ statusCode: 403, statusMessage: 'FORBIDDEN' })
-
-  await useDatabase().query('DELETE FROM comments WHERE id = $1', [id])
+  await withTransaction(async (client) => {
+    const comment = await client.query('SELECT author_id FROM comments WHERE id = $1 FOR UPDATE', [id])
+    if (!comment.rows[0]) throw createError({ statusCode: 404, statusMessage: 'NOT_FOUND' })
+    if (Number(comment.rows[0].author_id) !== auth.user.id) throw createError({ statusCode: 403, statusMessage: 'FORBIDDEN' })
+    await client.query('DELETE FROM comments WHERE id = $1', [id])
+    await writeAuditEntry(event, client, auth.user.id, 'COMMENT_DELETE', 'comment', id)
+  })
   return success(event, { deleted: true })
 }

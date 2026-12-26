@@ -1,6 +1,9 @@
 import type { H3Event } from 'h3'
-import { createError, getRequestURL, setResponseStatus } from 'h3'
+import { getRequestURL, setResponseStatus } from 'h3'
 import { ZodError, type ZodType } from 'zod'
+import { getAuth } from './guard'
+import { writeAuditEntry } from './audit'
+import { withTransaction } from './db'
 
 export interface ApiError {
   code: string
@@ -39,11 +42,34 @@ export function success<T>(event: H3Event, data: T) {
 }
 
 export function defineApi<T>(event: H3Event, work: () => Promise<T>) {
-  return work().catch((error: unknown) => {
+  return work().catch(async (error: unknown) => {
     if (error instanceof ZodError) {
       return fail(event, API_ERRORS.VALIDATION, error.issues)
     }
     const statusError = error as { statusCode?: number; statusMessage?: string }
+    if (
+      [401, 403].includes(statusError.statusCode || 0)
+      && getRequestURL(event).pathname !== '/api/auth/login'
+    ) {
+      try {
+        const auth = getAuth(event)
+        const apiGroup = getRequestURL(event).pathname.split('/').filter(Boolean)[1] || 'unknown'
+        await withTransaction((client) =>
+          writeAuditEntry(
+            event,
+            client,
+            auth?.user.id ?? null,
+            'ACCESS_DENIED',
+            `api:${apiGroup}`,
+            null,
+            false
+          )
+        )
+      } catch (auditError) {
+        console.error('Unable to write access-denied audit entry', auditError)
+        return fail(event, API_ERRORS.INTERNAL)
+      }
+    }
     if (statusError.statusCode === 401) return fail(event, API_ERRORS.UNAUTHORIZED)
     if (statusError.statusCode === 403) return fail(event, API_ERRORS.FORBIDDEN)
     if (statusError.statusCode === 404) return fail(event, API_ERRORS.NOT_FOUND)

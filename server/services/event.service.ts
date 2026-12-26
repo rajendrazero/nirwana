@@ -1,5 +1,6 @@
 import type { H3Event } from 'h3'
 import { collaborationSchema, eventSchema, reportSchema } from '../../shared/schemas/index'
+import { writeAuditEntry } from '../utils/audit'
 
 export async function saveCollabDetails(event: H3Event) {
   const auth = requirePermission(event, 'BKS-01')
@@ -23,6 +24,7 @@ export async function saveCollabDetails(event: H3Event) {
       [content.rows[0].id, input.title, input.description.slice(0, 200), input.description]
     )
 
+    await writeAuditEntry(event, client, auth.user.id, 'COLLAB_CREATE', 'content', Number(content.rows[0].id))
     return success(event, { id: content.rows[0].id, status: 'draft' })
   })
 }
@@ -49,6 +51,7 @@ export async function saveEventDetails(event: H3Event) {
       [content.rows[0].id, input.title, input.description.slice(0, 200), input.description]
     )
 
+    await writeAuditEntry(event, client, auth.user.id, 'EVENT_CREATE', 'content', Number(content.rows[0].id))
     return success(event, { id: content.rows[0].id, status: 'draft' })
   })
 }
@@ -89,6 +92,7 @@ export async function saveReportDetails(event: H3Event) {
       [content.rows[0].id, input.title, input.summary, input.body]
     )
 
+    await writeAuditEntry(event, client, auth.user.id, 'REPORT_CREATE', 'content', Number(content.rows[0].id))
     return success(event, { id: content.rows[0].id, status: 'draft' })
   })
 }

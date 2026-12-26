@@ -9,7 +9,7 @@ Backlog ini disusun dari audit kode terhadap spesifikasi final pada `.claude/ski
 | P1 | Implementasikan laporan pelanggaran dan antrean moderasi | Implementasi dan uji integrasi PostgreSQL terisolasi selesai; migrasi aplikasi belum diterapkan ke `NUXT_DATABASE_URL`. |
 | P1 | Lengkapi takedown konten dan komentar lintas modul | Implementasi dan uji integrasi PostgreSQL terisolasi selesai; migrasi aplikasi belum diterapkan ke `NUXT_DATABASE_URL`. |
 | P1 | Lengkapi panel izin dan level operator | Selesai: sakelar izin terkunci, pencarian pengguna, level operator dengan pasang/lepas dan Terapkan ulang, OTP admin, TOTP wajib operator, audit transaksi, serta konflik perubahan usang. Uji PostgreSQL terisolasi lulus. |
-| P1 | Tambahkan antarmuka log aktivitas admin, filter, ekspor, dan peringatan | Menunggu |
+| P1 | Tambahkan antarmuka log aktivitas admin, filter, ekspor, dan peringatan | Selesai: halaman admin dengan filter rentang tanggal maksimal 12 bulan, pelaku, kategori, hasil, paginasi, ekspor CSV (maks. 5.000 per unduhan), dan peringatan 5 login gagal per IP dalam 15 menit. Login/akses ditolak dan aksi akun, izin, konten, interaksi, alamat, ekspor, serta moderasi dicatat dalam rantai hash dan transaksi; data dipangkas sesuai retensi 12/6 bulan. Build, typecheck, 6 tes integrasi PostgreSQL terisolasi, dan smoke test tahap 6 (19/19) lulus. Migrasi hanya dijalankan pada database tes sementara lokal. |
 | P1 | Lengkapi alur pengajuan dan review untuk semua jenis konten | Menunggu |
 | P1 | Implementasikan pengelolaan tema dan subtema | Menunggu |
 | P1 | Lengkapi alur bab novel dan review bab terpisah | Menunggu |

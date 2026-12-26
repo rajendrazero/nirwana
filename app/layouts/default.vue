@@ -24,6 +24,7 @@ const canModerate = computed(() => me.value?.isAdmin || [
       <NuxtLink to="/anggota">{{ t('nav.member') }}</NuxtLink>
       <NuxtLink v-if="canModerate" to="/admin/moderasi">{{ t('nav.moderation') }}</NuxtLink>
       <NuxtLink v-if="me?.isAdmin" to="/admin/izin">{{ t('nav.permissions') }}</NuxtLink>
+      <NuxtLink v-if="me?.isAdmin" to="/admin/aktivitas">{{ t('nav.audit') }}</NuxtLink>
       <NuxtLink v-if="me?.isAdmin" to="/admin/peta">{{ t('nav.map') }}</NuxtLink>
       <NuxtLink to="/pengaturan">{{ t('nav.settings') }}</NuxtLink>
       <NuxtLink to="/masuk">{{ t('nav.login') }}</NuxtLink>
