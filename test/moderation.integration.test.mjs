@@ -1,21 +1,26 @@
 import assert from 'node:assert/strict'
-import { createHash, randomBytes } from 'node:crypto'
+import { createCipheriv, createHash, randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import pg from 'pg'
+import { hash as hashPassword } from '@node-rs/argon2'
+import { generateSecret, generateSync } from 'otplib'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const env = Object.fromEntries(fs.readFileSync(path.join(root, '.env'), 'utf8').split(/\r?\n/).flatMap((line) => {
+const envText = fs.existsSync(path.join(root, '.env'))
+  ? fs.readFileSync(path.join(root, '.env'), 'utf8')
+  : ''
+const env = Object.fromEntries(envText.split(/\r?\n/).flatMap((line) => {
   const match = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/)
   return match ? [[match[1], match[2].replace(/^(["'])(.*)\1$/, '$2')]] : []
 }))
 
-const baseUrl = env.TEST_NUXT_DATABASE_URL
+const baseUrl = process.env.TEST_NUXT_DATABASE_URL || env.TEST_NUXT_DATABASE_URL
 assert.ok(baseUrl, 'TEST_NUXT_DATABASE_URL is required in .env')
 const base = new URL(baseUrl)
 assert.ok(['localhost', '127.0.0.1', '::1'].includes(base.hostname), 'Integration tests only run against a local PostgreSQL server')
@@ -31,9 +36,13 @@ let ownerId
 let reporterId
 let moderatorId
 let deniedModeratorId
+let adminId
+let noTotpUserId
 let articleId
 let commentArticleId
 let commentId
+const dataKey = randomBytes(32)
+const totpSecrets = new Map()
 
 function run(command, args, extraEnv = {}) {
   const result = spawnSync(command, args, {
@@ -59,12 +68,12 @@ async function reservePort() {
   return address.port
 }
 
-async function createUser(username, isAdmin = false) {
+async function createUser(username, isAdmin = false, totpEnabled = false, passwordHash = 'test-password-hash') {
   const result = await client.query(
     `INSERT INTO users(username,email,password_hash,display_name,birth_date,status,is_admin)
-     VALUES($1,$2,'test-password-hash',$3,'1990-01-01','active',$4)
+     VALUES($1,$2,$3,$1,'1990-01-01','active',$4)
      RETURNING id`,
-    [username, `${username}@example.test`, username, isAdmin]
+    [username, `${username}@example.test`, passwordHash, isAdmin]
   )
   const id = Number(result.rows[0].id)
   const token = randomBytes(32).toString('base64url')
@@ -75,7 +84,25 @@ async function createUser(username, isAdmin = false) {
     [tokenHash, id]
   )
   cookie[username] = `nirwana_session=${token}`
+  if (totpEnabled) await enableTestTotp(id, username)
   return id
+}
+
+async function enableTestTotp(userId, username) {
+  const secret = generateSecret()
+  const iv = randomBytes(12)
+  const cipher = createCipheriv('aes-256-gcm', dataKey, iv)
+  const ciphertext = Buffer.concat([cipher.update(secret, 'utf8'), cipher.final()])
+  const secretEnc = Buffer.concat([iv, cipher.getAuthTag(), ciphertext]).toString('base64')
+  await client.query(
+    'INSERT INTO user_totp(user_id,secret_enc,enabled_at) VALUES($1,$2,now())',
+    [userId, secretEnc]
+  )
+  totpSecrets.set(username, secret)
+}
+
+function currentOtp(username) {
+  return generateSync({ secret: totpSecrets.get(username), period: 30, digits: 6 })
 }
 
 async function createPublishedArticle(owner, title) {
@@ -161,7 +188,7 @@ test('moderation reports, authorization, takedowns, audit, and comments work end
       env: {
         ...process.env,
         NUXT_DATABASE_URL: databaseUrl.toString(),
-        NUXT_DATA_KEY: randomBytes(32).toString('base64'),
+        NUXT_DATA_KEY: dataKey.toString('base64'),
         NUXT_PUBLIC_SITE_URL: baseOrigin,
         HOST: '127.0.0.1',
         NITRO_HOST: '127.0.0.1',
@@ -329,6 +356,232 @@ test('moderation reports, authorization, takedowns, audit, and comments work end
       assert.equal(notification.rows[0].target_type, 'comment')
       assert.equal(notification.rows[0].reason, 'Verified harmful comment')
       assert.equal(notification.rows[0].sent_at, null)
+    })
+
+    await t.test('permission switches and operator packages require OTP and reject stale edits', async () => {
+      const adminPassword = 'test-admin-password-for-integration'
+      const noTotpPassword = 'test-operator-password-for-integration'
+      const adminHash = await hashPassword(adminPassword, {
+        memoryCost: 19456,
+        timeCost: 2,
+        parallelism: 1,
+        algorithm: 2
+      })
+      const noTotpHash = await hashPassword(noTotpPassword, {
+        memoryCost: 19456,
+        timeCost: 2,
+        parallelism: 1,
+        algorithm: 2
+      })
+      adminId = await createUser('test_admin', true, true, adminHash)
+      const target = await createUser('permission_target', false, true)
+      noTotpUserId = await createUser('no_totp_target', false, false, noTotpHash)
+      await client.query(
+        `INSERT INTO permissions(code,module,name_id,name_en,is_default,lock_state) VALUES
+          ('ART-03','article','Buat artikel','Create article',true,'editable'),
+          ('DSK-04','discussion','Moderasi diskusi','Moderate discussions',false,'editable'),
+          ('VOT-02','vote','Ubah voting','Edit vote',false,'always_off')
+         ON CONFLICT (code) DO NOTHING`
+      )
+      await client.query(
+        `INSERT INTO actions(code,category) VALUES('PERMISSION_CHANGE','admin')
+         ON CONFLICT (code) DO NOTHING`
+      )
+      await client.query(
+        'INSERT INTO user_permissions(user_id,code) VALUES($1,$2)',
+        [target, 'ART-05']
+      )
+
+      const anonymous = await request('/api/admin/permissions')
+      assert.equal(anonymous.status, 401)
+      const denied = await request('/api/admin/permissions?search=permission_target', {
+        user: 'reporter'
+      })
+      assert.equal(denied.status, 403)
+
+      const noSearch = await request('/api/admin/permissions', { user: 'test_admin' })
+      assert.equal(noSearch.status, 200)
+      assert.equal(noSearch.body.data.users.length, 0)
+      assert.equal(noSearch.body.data.permissions.some((item) => item.code === 'VOT-02' && item.lockState === 'always_off'), true)
+
+      const searched = await request('/api/admin/permissions?search=permission_target', { user: 'test_admin' })
+      assert.equal(searched.status, 200)
+      const initialCodes = searched.body.data.users.find((item) => Number(item.id) === target).codes
+      assert.deepEqual(initialCodes, ['ART-05'])
+
+      const badOtp = await request(`/api/admin/users/${target}/permissions`, {
+        method: 'PUT',
+        user: 'test_admin',
+        body: { userId: target, codes: ['ART-05', 'ART-11'], expectedCodes: ['ART-05'], otp: '000000' }
+      })
+      assert.equal(badOtp.status, 403)
+
+      const lockedPermission = await request(`/api/admin/users/${target}/permissions`, {
+        method: 'PUT',
+        user: 'test_admin',
+        body: { userId: target, codes: ['ART-05', 'VOT-02'], expectedCodes: ['ART-05'], otp: currentOtp('test_admin') }
+      })
+      assert.equal(lockedPermission.status, 422)
+
+      const noOtpUserGrant = await request(`/api/admin/users/${noTotpUserId}/permissions`, {
+        method: 'PUT',
+        user: 'test_admin',
+        body: { userId: noTotpUserId, codes: ['ART-11'], expectedCodes: [], otp: currentOtp('test_admin') }
+      })
+      assert.equal(noOtpUserGrant.status, 409)
+
+      await client.query(
+        'INSERT INTO user_permissions(user_id,code) VALUES($1,$2)',
+        [noTotpUserId, 'DSK-04']
+      )
+      const operatorLoginWithoutTotp = await request('/api/auth/login', {
+        method: 'POST',
+        body: { login: 'no_totp_target', password: noTotpPassword }
+      })
+      assert.equal(operatorLoginWithoutTotp.status, 403)
+      await client.query('DELETE FROM user_permissions WHERE user_id=$1 AND code=$2', [noTotpUserId, 'DSK-04'])
+      await enableTestTotp(noTotpUserId, 'no_totp_target')
+      await client.query(
+        'INSERT INTO user_permissions(user_id,code) VALUES($1,$2)',
+        [noTotpUserId, 'DSK-04']
+      )
+      const operatorLoginWithoutCode = await request('/api/auth/login', {
+        method: 'POST',
+        body: { login: 'no_totp_target', password: noTotpPassword }
+      })
+      assert.equal(operatorLoginWithoutCode.status, 401)
+      const operatorLogin = await request('/api/auth/login', {
+        method: 'POST',
+        body: { login: 'no_totp_target', password: noTotpPassword, otp: currentOtp('no_totp_target') }
+      })
+      assert.equal(operatorLogin.status, 200)
+      await client.query('DELETE FROM user_permissions WHERE user_id=$1 AND code=$2', [noTotpUserId, 'DSK-04'])
+
+      const adminLoginWithoutOtp = await request('/api/auth/login', {
+        method: 'POST',
+        body: { login: 'test_admin', password: adminPassword }
+      })
+      assert.equal(adminLoginWithoutOtp.status, 401)
+      const adminLogin = await request('/api/auth/login', {
+        method: 'POST',
+        body: { login: 'test_admin', password: adminPassword, otp: currentOtp('test_admin') }
+      })
+      assert.equal(adminLogin.status, 200)
+
+      const saved = await request(`/api/admin/users/${target}/permissions`, {
+        method: 'PUT',
+        user: 'test_admin',
+        body: { userId: target, codes: ['ART-11'], expectedCodes: ['ART-05'], otp: currentOtp('test_admin') }
+      })
+      assert.equal(saved.status, 200, `${JSON.stringify(saved.body)}\n${serverOutput}`)
+      const disabledDefault = await client.query(
+        'SELECT 1 FROM user_permissions WHERE user_id=$1 AND code=$2',
+        [target, 'ART-05']
+      )
+      assert.equal(disabledDefault.rowCount, 0)
+
+      const stale = await request(`/api/admin/users/${target}/permissions`, {
+        method: 'PUT',
+        user: 'test_admin',
+        body: { userId: target, codes: ['ART-05', 'DSK-04'], expectedCodes: ['ART-05'], otp: currentOtp('test_admin') }
+      })
+      assert.equal(stale.status, 409)
+
+      const roleCreated = await request('/api/admin/roles', {
+        method: 'POST',
+        user: 'test_admin',
+        body: { name: 'Moderator', codes: ['ART-11', 'DSK-04'], otp: currentOtp('test_admin') }
+      })
+      assert.equal(roleCreated.status, 200)
+      const roleId = roleCreated.body.data.id
+      const roleTargetWithoutTotp = await createUser('role_without_totp_target')
+
+      const applyToUserWithoutTotp = await request(`/api/admin/users/${roleTargetWithoutTotp}/roles`, {
+        method: 'POST',
+        user: 'test_admin',
+        body: { roleId, otp: currentOtp('test_admin') }
+      })
+      assert.equal(applyToUserWithoutTotp.status, 409)
+
+      const applied = await request(`/api/admin/users/${target}/roles`, {
+        method: 'POST',
+        user: 'test_admin',
+        body: { roleId, otp: currentOtp('test_admin') }
+      })
+      assert.equal(applied.status, 200)
+      assert.deepEqual(applied.body.data.codes, ['ART-11', 'DSK-04'])
+
+      const templateUpdated = await request(`/api/admin/roles/${roleId}`, {
+        method: 'PUT',
+        user: 'test_admin',
+        body: {
+          name: 'Moderator',
+          codes: ['DSK-04'],
+          expectedName: 'Moderator',
+          expectedCodes: ['ART-11', 'DSK-04'],
+          reapply: false,
+          otp: currentOtp('test_admin')
+        }
+      })
+      assert.equal(templateUpdated.status, 200)
+      let actual = await client.query('SELECT code FROM user_permissions WHERE user_id=$1 AND code IN ($2,$3) ORDER BY code', [target, 'ART-11', 'DSK-04'])
+      assert.deepEqual(actual.rows.map((row) => row.code), ['ART-11', 'DSK-04'])
+
+      const staleRole = await request(`/api/admin/roles/${roleId}`, {
+        method: 'PUT',
+        user: 'test_admin',
+        body: {
+          name: 'Moderator old',
+          codes: ['ART-11'],
+          expectedName: 'Moderator',
+          expectedCodes: ['ART-11', 'DSK-04'],
+          otp: currentOtp('test_admin')
+        }
+      })
+      assert.equal(staleRole.status, 409)
+
+      const reapplied = await request(`/api/admin/roles/${roleId}`, {
+        method: 'PUT',
+        user: 'test_admin',
+        body: {
+          name: 'Moderator',
+          codes: ['DSK-04'],
+          expectedName: 'Moderator',
+          expectedCodes: ['DSK-04'],
+          reapply: true,
+          otp: currentOtp('test_admin')
+        }
+      })
+      assert.equal(reapplied.status, 200)
+      assert.deepEqual(reapplied.body.data.reassigned, [target])
+      actual = await client.query(
+        `SELECT code FROM user_permissions WHERE user_id=$1 AND code IN ($2,$3)
+         ORDER BY code`,
+        [target, 'ART-11', 'DSK-04']
+      )
+      assert.deepEqual(actual.rows.map((row) => row.code), ['DSK-04'])
+
+      const unassigned = await request(`/api/admin/users/${target}/roles/${roleId}`, {
+        method: 'DELETE',
+        user: 'test_admin',
+        body: { otp: currentOtp('test_admin') }
+      })
+      assert.equal(unassigned.status, 200)
+      const deleteRole = await request(`/api/admin/roles/${roleId}`, {
+        method: 'DELETE',
+        user: 'test_admin',
+        body: { otp: currentOtp('test_admin') }
+      })
+      assert.equal(deleteRole.status, 200)
+
+      const audit = await client.query(
+        `SELECT count(*)::int AS count FROM audit_entries
+         WHERE action_code='PERMISSION_CHANGE' AND actor_ref IN (
+           SELECT actor_ref FROM actor_identities WHERE user_id=$1
+         )`,
+        [adminId]
+      )
+      assert.ok(audit.rows[0].count >= 8)
     })
   } finally {
     if (server && server.exitCode === null) {

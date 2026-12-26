@@ -138,10 +138,21 @@ export async function loginAccount(event: H3Event) {
     throw createError({ statusCode: 403, statusMessage: 'FORBIDDEN' })
   }
 
+  const elevatedPermission = await useDatabase().query(
+    `SELECT 1 FROM user_permissions up
+     JOIN permissions p ON p.code=up.code
+     WHERE up.user_id=$1 AND p.is_default=false AND p.lock_state='editable'
+     LIMIT 1`,
+    [user.id]
+  )
+  const requiresTwoStep = user.is_admin || !!elevatedPermission.rows[0]
   const totp = await useDatabase().query(
     'SELECT secret_enc FROM user_totp WHERE user_id = $1 AND enabled_at IS NOT NULL',
     [user.id]
   )
+  if (requiresTwoStep && !totp.rows[0]) {
+    throw createError({ statusCode: 403, statusMessage: 'FORBIDDEN' })
+  }
   if (totp.rows[0]) {
     if (!input.otp) throw createError({ statusCode: 401, statusMessage: 'UNAUTHORIZED' })
     const secretEnc = Buffer.from(totp.rows[0].secret_enc, 'base64')

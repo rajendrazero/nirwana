@@ -71,7 +71,44 @@ export const totpSchema = z.object({
 
 export const permissionChangeSchema = z.object({
   userId: z.number().int().positive(),
-  codes: z.array(z.string().regex(/^[A-Z]{3}-[0-9]{2}$/)).max(100),
+  codes: z.array(z.string().regex(/^[A-Z]{3}-[0-9]{2}$/)).max(100).refine((codes) => new Set(codes).size === codes.length),
+  expectedCodes: z.array(z.string().regex(/^[A-Z]{3}-[0-9]{2}$/)).max(100).refine((codes) => new Set(codes).size === codes.length),
+  otp: z.string().regex(/^\d{6}$/)
+})
+
+export const adminUserSearchSchema = z.object({
+  search: z.string().trim().min(2).max(100).optional()
+})
+
+export const roleTemplateSchema = z.object({
+  name: z.string().trim().min(3).max(40),
+  codes: z.array(z.string().regex(/^[A-Z]{3}-[0-9]{2}$/)).min(1).max(100)
+    .refine((codes) => new Set(codes).size === codes.length),
+  expectedName: z.string().trim().min(3).max(40).optional(),
+  expectedCodes: z.array(z.string().regex(/^[A-Z]{3}-[0-9]{2}$/)).max(100)
+    .refine((codes) => new Set(codes).size === codes.length).optional(),
+  reapply: z.boolean().default(false),
+  otp: z.string().regex(/^\d{6}$/)
+}).refine((value) => (value.expectedName === undefined) === (value.expectedCodes === undefined), {
+  message: 'Data versi level tidak lengkap'
+})
+
+export const createRoleTemplateSchema = roleTemplateSchema.refine((value) =>
+  value.expectedName === undefined && value.expectedCodes === undefined && !value.reapply, {
+  message: 'Data pembaruan tidak berlaku saat membuat level'
+})
+
+export const updateRoleTemplateSchema = roleTemplateSchema.refine((value) =>
+  value.expectedName !== undefined && value.expectedCodes !== undefined, {
+  message: 'Versi level saat ini wajib dikirim'
+})
+
+export const applyRoleSchema = z.object({
+  roleId: z.number().int().positive(),
+  otp: z.string().regex(/^\d{6}$/)
+})
+
+export const removeRoleSchema = z.object({
   otp: z.string().regex(/^\d{6}$/)
 })
 
