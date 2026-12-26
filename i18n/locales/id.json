@@ -4,5 +4,22 @@
   "common.error": "Terjadi gangguan",
   "common.offline": "Anda sedang luring",
   "auth.login": "Masuk",
-  "auth.logout": "Keluar"
+  "auth.logout": "Keluar",
+  "nav.home": "Beranda",
+  "nav.write": "Tulis",
+  "nav.member": "Anggota",
+  "nav.map": "Peta",
+  "nav.settings": "Pengaturan",
+  "nav.login": "Masuk",
+  "nav.register": "Daftar",
+  "settings.title": "Pengaturan",
+  "settings.profile": "Profil",
+  "settings.appearance": "Tema dan bahasa",
+  "settings.theme": "Tema",
+  "settings.locale": "Bahasa",
+  "settings.fontSize": "Ukuran huruf",
+  "settings.save": "Simpan",
+  "settings.saved": "Pengaturan tersimpan.",
+  "settings.export": "Unduh data",
+  "settings.delete": "Hapus akun"
 }

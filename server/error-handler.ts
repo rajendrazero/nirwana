@@ -9,7 +9,7 @@ export default defineNitroErrorHandler((error, event) => {
   return {
     ok: false,
     error: {
-      code: status === 404 ? 'NOT_FOUND' : status === 422 ? 'VALIDATION' : status === 409 ? 'CONFLICT' : status === 403 ? 'FORBIDDEN' : 'INTERNAL_ERROR',
+      code: status === 404 ? 'NOT_FOUND' : status === 422 ? 'VALIDATION' : status === 409 ? 'CONFLICT' : status === 403 ? 'FORBIDDEN' : status === 503 ? 'SERVICE_UNAVAILABLE' : 'INTERNAL_ERROR',
       message: status === 404 ? 'Data tidak ditemukan.' : 'Permintaan tidak dapat diproses.'
     },
     meta: { requestId }

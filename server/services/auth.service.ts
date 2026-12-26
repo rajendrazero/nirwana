@@ -1,15 +1,36 @@
 import type { H3Event } from 'h3'
 import { createError, deleteCookie, getCookie, getHeader, setCookie } from 'h3'
-import { registerSchema, loginSchema } from '../../shared/schemas/index'
-import { verifyTotp } from '../utils/crypto'
+import {
+  registerSchema,
+  loginSchema,
+  verifyEmailSchema,
+  guardianConsentSchema,
+  forgotPasswordSchema,
+  resetPasswordSchema,
+  totpSchema
+} from '../../shared/schemas/index'
+import {
+  decryptSensitive,
+  encryptSensitive,
+  hashPassword,
+  hashToken,
+  newToken,
+  newTotpSecret,
+  verifyPassword,
+  verifyTotp
+} from '../utils/crypto'
+import { ensureEmailConfigured, sendSystemEmail } from './email.service'
 
 export async function registerAccount(event: H3Event) {
   const input = await readValidated(event, registerSchema)
+  ensureEmailConfigured()
   const passwordHash = await hashPassword(input.password)
   const email = input.email.trim().toLowerCase()
   const birthDate = new Date(`${input.birthDate}T00:00:00Z`)
+  const verificationToken = newToken()
+  const guardianToken = newToken()
 
-  return withTransaction(async (client) => {
+  const registeredUser = await withTransaction(async (client) => {
     const existing = await client.query(
       'SELECT 1 FROM users WHERE lower(username) = $1 OR lower(email) = $2',
       [input.username, email]
@@ -42,16 +63,60 @@ export async function registerAccount(event: H3Event) {
       [user.rows[0].id]
     )
 
-    if (birthDate.getUTCFullYear() > new Date().getUTCFullYear() - 18) {
+    const today = new Date()
+    let age = today.getUTCFullYear() - birthDate.getUTCFullYear()
+    const monthDifference = today.getUTCMonth() - birthDate.getUTCMonth()
+    if (monthDifference < 0 || (monthDifference === 0 && today.getUTCDate() < birthDate.getUTCDate())) {
+      age -= 1
+    }
+    if (age < 18) {
       await client.query(
         `INSERT INTO guardian_consents(user_id, guardian_name, guardian_email)
          VALUES($1,$2,$3)`,
         [user.rows[0].id, input.guardianName, input.guardianEmail?.toLowerCase()]
       )
+      await client.query(
+        `INSERT INTO auth_tokens(token_hash,user_id,purpose,expires_at)
+         VALUES($1,$2,'guardian_consent',now()+interval '7 days')`,
+        [hashToken(guardianToken), user.rows[0].id]
+      )
     }
 
-    return success(event, user.rows[0])
+    await client.query(
+      `INSERT INTO auth_tokens(token_hash,user_id,purpose,expires_at)
+       VALUES($1,$2,'verify_email',now()+interval '24 hours')`,
+      [hashToken(verificationToken), user.rows[0].id]
+    )
+
+    return user.rows[0]
   })
+
+  const siteUrl = useRuntimeConfig().public.siteUrl
+  await sendSystemEmail({
+    to: email,
+    subject: 'Verifikasi akun NIRWANA',
+    text: `Verifikasi akun Anda: ${siteUrl}/verifikasi-email?token=${encodeURIComponent(verificationToken)}`
+  })
+
+  if (ageInYears(birthDate) < 18 && input.guardianEmail) {
+    await sendSystemEmail({
+      to: input.guardianEmail,
+      subject: 'Persetujuan wali NIRWANA',
+      text: `Setujui pendaftaran: ${siteUrl}/persetujuan-wali?token=${encodeURIComponent(guardianToken)}`
+    })
+  }
+
+  return success(event, registeredUser)
+}
+
+function ageInYears(birthDate: Date) {
+  const today = new Date()
+  let age = today.getUTCFullYear() - birthDate.getUTCFullYear()
+  const monthDifference = today.getUTCMonth() - birthDate.getUTCMonth()
+  if (monthDifference < 0 || (monthDifference === 0 && today.getUTCDate() < birthDate.getUTCDate())) {
+    age -= 1
+  }
+  return age
 }
 
 export async function loginAccount(event: H3Event) {
@@ -130,4 +195,212 @@ export async function getMe(event: H3Event) {
     status: auth.user.status,
     permissions: auth.permissions
   })
+}
+
+export async function verifyEmailAccount(event: H3Event) {
+  const input = await readValidated(event, verifyEmailSchema)
+  const tokenHash = hashToken(input.token)
+  return withTransaction(async (client) => {
+    const token = await client.query(
+      `SELECT user_id FROM auth_tokens
+       WHERE token_hash=$1 AND purpose='verify_email' AND expires_at>now() AND used_at IS NULL`,
+      [tokenHash]
+    )
+    if (!token.rows[0]) throw createError({ statusCode: 404, statusMessage: 'NOT_FOUND' })
+
+    const guardian = await client.query(
+      'SELECT verified_at FROM guardian_consents WHERE user_id=$1',
+      [token.rows[0].user_id]
+    )
+    const status = !guardian.rows[0] || guardian.rows[0].verified_at ? 'active' : 'pending_guardian'
+    await client.query('UPDATE users SET status=$1 WHERE id=$2', [status, token.rows[0].user_id])
+    await client.query(
+      `UPDATE auth_tokens SET used_at=now() WHERE token_hash=$1`,
+      [tokenHash]
+    )
+    return success(event, { status })
+  })
+}
+
+export async function resendVerificationEmail(event: H3Event) {
+  const input = await readValidated(event, forgotPasswordSchema)
+  ensureEmailConfigured()
+  const result = await useDatabase().query(
+    `SELECT u.id,u.email,u.status,g.guardian_email AS "guardianEmail",
+            g.verified_at AS "guardianVerifiedAt"
+     FROM users u LEFT JOIN guardian_consents g ON g.user_id=u.id
+     WHERE lower(u.email)=lower($1)`,
+    [input.email.trim()]
+  )
+
+  if (result.rows[0] && result.rows[0].status !== 'active') {
+    const emailToken = newToken()
+    const guardianToken = newToken()
+    await withTransaction(async (client) => {
+      await client.query(
+        `DELETE FROM auth_tokens
+         WHERE user_id=$1 AND used_at IS NULL
+           AND (purpose='verify_email' OR
+             (purpose='guardian_consent' AND $2::boolean))`,
+        [result.rows[0].id, !result.rows[0].guardianVerifiedAt]
+      )
+      await client.query(
+        `INSERT INTO auth_tokens(token_hash,user_id,purpose,expires_at)
+         VALUES($1,$2,'verify_email',now()+interval '24 hours')`,
+        [hashToken(emailToken), result.rows[0].id]
+      )
+      if (result.rows[0].guardianEmail && !result.rows[0].guardianVerifiedAt) {
+        await client.query(
+          `INSERT INTO auth_tokens(token_hash,user_id,purpose,expires_at)
+           VALUES($1,$2,'guardian_consent',now()+interval '7 days')`,
+          [hashToken(guardianToken), result.rows[0].id]
+        )
+      }
+    })
+
+    const siteUrl = useRuntimeConfig().public.siteUrl
+    await sendSystemEmail({
+      to: result.rows[0].email,
+      subject: 'Verifikasi akun NIRWANA',
+      text: `Verifikasi akun Anda: ${siteUrl}/verifikasi-email?token=${encodeURIComponent(emailToken)}`
+    })
+    if (result.rows[0].guardianEmail && !result.rows[0].guardianVerifiedAt) {
+      await sendSystemEmail({
+        to: result.rows[0].guardianEmail,
+        subject: 'Persetujuan wali NIRWANA',
+        text: `Setujui pendaftaran: ${siteUrl}/persetujuan-wali?token=${encodeURIComponent(guardianToken)}`
+      })
+    }
+  }
+  return success(event, { sent: true })
+}
+
+export async function approveGuardianAccount(event: H3Event) {
+  const input = await readValidated(event, guardianConsentSchema)
+  const tokenHash = hashToken(input.token)
+  return withTransaction(async (client) => {
+    const token = await client.query(
+      `SELECT user_id FROM auth_tokens
+       WHERE token_hash=$1 AND purpose='guardian_consent' AND expires_at>now() AND used_at IS NULL`,
+      [tokenHash]
+    )
+    if (!token.rows[0]) throw createError({ statusCode: 404, statusMessage: 'NOT_FOUND' })
+
+    await client.query(
+      'UPDATE guardian_consents SET verified_at=now() WHERE user_id=$1',
+      [token.rows[0].user_id]
+    )
+    await client.query(
+      `UPDATE users SET status='active'
+       WHERE id=$1 AND status='pending_guardian'`,
+      [token.rows[0].user_id]
+    )
+    await client.query(
+      'UPDATE auth_tokens SET used_at=now() WHERE token_hash=$1',
+      [tokenHash]
+    )
+    return success(event, { status: 'approved' })
+  })
+}
+
+export async function requestPasswordReset(event: H3Event) {
+  const input = await readValidated(event, forgotPasswordSchema)
+  ensureEmailConfigured()
+  const user = await useDatabase().query(
+    'SELECT id, email FROM users WHERE lower(email)=lower($1)',
+    [input.email.trim()]
+  )
+  if (user.rows[0]) {
+    const token = newToken()
+    await withTransaction(async (client) => {
+      await client.query(
+        `DELETE FROM auth_tokens
+         WHERE user_id=$1 AND purpose='reset_password' AND used_at IS NULL`,
+        [user.rows[0].id]
+      )
+      await client.query(
+        `INSERT INTO auth_tokens(token_hash,user_id,purpose,expires_at)
+         VALUES($1,$2,'reset_password',now()+interval '15 minutes')`,
+        [hashToken(token), user.rows[0].id]
+      )
+    })
+    const siteUrl = useRuntimeConfig().public.siteUrl
+    await sendSystemEmail({
+      to: user.rows[0].email,
+      subject: 'Atur ulang kata sandi NIRWANA',
+      text: `Atur ulang kata sandi dalam 15 menit: ${siteUrl}/reset-sandi?token=${encodeURIComponent(token)}`
+    })
+  }
+  return success(event, { sent: true })
+}
+
+export async function resetPasswordAccount(event: H3Event) {
+  const input = await readValidated(event, resetPasswordSchema)
+  const tokenHash = hashToken(input.token)
+  return withTransaction(async (client) => {
+    const token = await client.query(
+      `SELECT t.user_id,u.password_hash FROM auth_tokens t
+       JOIN users u ON u.id=t.user_id
+       WHERE t.token_hash=$1 AND t.purpose='reset_password' AND t.expires_at>now() AND t.used_at IS NULL`,
+      [tokenHash]
+    )
+    if (!token.rows[0]) throw createError({ statusCode: 404, statusMessage: 'NOT_FOUND' })
+    if (await verifyPassword(token.rows[0].password_hash, input.password)) {
+      throw createError({ statusCode: 422, statusMessage: 'VALIDATION' })
+    }
+
+    await client.query(
+      'UPDATE users SET password_hash=$1 WHERE id=$2',
+      [await hashPassword(input.password), token.rows[0].user_id]
+    )
+    await client.query(
+      'UPDATE auth_tokens SET used_at=now() WHERE token_hash=$1',
+      [tokenHash]
+    )
+    await client.query(
+      'DELETE FROM sessions WHERE user_id=$1',
+      [token.rows[0].user_id]
+    )
+    return success(event, { reset: true })
+  })
+}
+
+export async function setupTotpAccount(event: H3Event) {
+  const auth = requireAuth(event)
+  let existing = await useDatabase().query(
+    'SELECT secret_enc,enabled_at FROM user_totp WHERE user_id=$1',
+    [auth.user.id]
+  )
+
+  if (existing.rows[0]) {
+    if (existing.rows[0].enabled_at) {
+      throw createError({ statusCode: 409, statusMessage: 'CONFLICT' })
+    }
+  } else {
+    const secret = newTotpSecret()
+    await useDatabase().query(
+      'INSERT INTO user_totp(user_id,secret_enc,enabled_at) VALUES($1,$2,NULL)',
+      [auth.user.id, encryptSensitive(secret).toString('base64')]
+    )
+    existing = await useDatabase().query(
+      'SELECT secret_enc,enabled_at FROM user_totp WHERE user_id=$1',
+      [auth.user.id]
+    )
+  }
+
+  const input = await readValidated(event, totpSchema)
+  if (!input.otp) {
+    return success(event, {
+      secret: decryptSensitive(Buffer.from(existing.rows[0].secret_enc, 'base64'))
+    })
+  }
+  if (!verifyTotp(Buffer.from(existing.rows[0].secret_enc, 'base64'), input.otp)) {
+    throw createError({ statusCode: 401, statusMessage: 'UNAUTHORIZED' })
+  }
+
+  await useDatabase().query(
+    'UPDATE user_totp SET enabled_at=now() WHERE user_id=$1',
+    [auth.user.id]
+  )
+  return success(event, { enabled: true })
 }

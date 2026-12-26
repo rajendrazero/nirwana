@@ -30,6 +30,36 @@ test('halaman login tersedia', async () => {
   assert.equal(response.status, 200)
 })
 
+test('halaman daftar tersedia', async () => {
+  const { response } = await get('/daftar')
+  assert.equal(response.status, 200)
+})
+
+test('halaman lupa sandi tersedia', async () => {
+  const { response } = await get('/lupa-sandi')
+  assert.equal(response.status, 200)
+})
+
+test('halaman reset sandi tersedia', async () => {
+  const { response } = await get('/reset-sandi')
+  assert.equal(response.status, 200)
+})
+
+test('halaman verifikasi email tersedia', async () => {
+  const { response } = await get('/verifikasi-email')
+  assert.equal(response.status, 200)
+})
+
+test('halaman persetujuan wali tersedia', async () => {
+  const { response } = await get('/persetujuan-wali')
+  assert.equal(response.status, 200)
+})
+
+test('halaman pencarian tersedia', async () => {
+  const { response } = await get('/pencarian')
+  assert.equal(response.status, 200)
+})
+
 test('login invalid mengembalikan 422', async () => {
   const { response, body } = await get('/api/auth/login', {
     method: 'POST',
@@ -40,8 +70,38 @@ test('login invalid mengembalikan 422', async () => {
   assert.equal(body.ok, false)
 })
 
+test('register invalid mengembalikan 422', async () => {
+  const { response, body } = await get('/api/auth/register', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username: 'X', password: 'short' })
+  })
+  assert.equal(response.status, 422)
+  assert.equal(body.ok, false)
+})
+
+test('verifikasi email invalid mengembalikan 422', async () => {
+  const { response, body } = await get('/api/auth/verify-email', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ token: 'short' })
+  })
+  assert.equal(response.status, 422)
+  assert.equal(body.ok, false)
+})
+
 test('route tanpa sesi mengembalikan 401', async () => {
   const { response, body } = await get('/api/auth/me')
+  assert.equal(response.status, 401)
+  assert.equal(body.ok, false)
+})
+
+test('endpoint ekspor data menolak sesi anonim', async () => {
+  const { response, body } = await get('/api/me/export', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ password: 'a-secure-password' })
+  })
   assert.equal(response.status, 401)
   assert.equal(body.ok, false)
 })

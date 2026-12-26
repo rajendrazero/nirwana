@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes, createHash, randomUUID } from 'node:crypto'
 import { hash, verify } from '@node-rs/argon2'
-import { verifySync } from 'otplib'
+import { generateSecret, verifySync } from 'otplib'
 
 export async function hashPassword(password: string) {
   return hash(password, { memoryCost: 19456, timeCost: 2, parallelism: 1, algorithm: 2 })
@@ -45,6 +45,10 @@ export function verifyTotp(secretEnc: Buffer, token: string) {
   const secret = decryptSensitive(secretEnc)
   const result = verifySync({ secret, token, period: 30, digits: 6, epochTolerance: 30 })
   return result.valid
+}
+
+export function newTotpSecret() {
+  return generateSecret()
 }
 
 export function newActorRef() {

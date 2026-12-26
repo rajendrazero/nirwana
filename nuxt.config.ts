@@ -4,15 +4,22 @@ export default defineNuxtConfig({
   compatibilityDate: '2026-12-01',
   devtools: { enabled: true },
   css: ['~/assets/css/tokens.css'],
+  colorMode: {
+    preference: 'malam_mimpi',
+    fallback: 'malam_mimpi',
+    dataValue: 'theme'
+  },
   i18n: {
     defaultLocale: 'id',
     strategy: 'prefix_except_default',
+    langDir: 'locales',
     locales: [
-      { code: 'id', name: 'Indonesia', language: 'id-ID' },
-      { code: 'en', name: 'English', language: 'en-US' }
+      { code: 'id', name: 'Indonesia', language: 'id-ID', file: 'id.json' },
+      { code: 'en', name: 'English', language: 'en-US', file: 'en.json' }
     ]
   },
   site: {
+    name: 'NIRWANA',
     url: process.env.NUXT_PUBLIC_SITE_URL || 'http://localhost:3000'
   },
   app: {
@@ -41,8 +48,14 @@ export default defineNuxtConfig({
     databaseUrl: '',
     dataKey: '',
     adminEmail: '',
+    smtpHost: '',
+    smtpPort: 0,
+    smtpSecure: false,
+    smtpUser: '',
+    smtpPassword: '',
+    smtpFrom: '',
     public: {
-      siteUrl: '',
+      siteUrl: process.env.NUXT_PUBLIC_SITE_URL || 'http://localhost:3000',
       mapsKey: ''
     }
   },

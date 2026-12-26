@@ -4,5 +4,22 @@
   "common.error": "Something went wrong",
   "common.offline": "You are offline",
   "auth.login": "Sign in",
-  "auth.logout": "Sign out"
+  "auth.logout": "Sign out",
+  "nav.home": "Home",
+  "nav.write": "Write",
+  "nav.member": "Member",
+  "nav.map": "Map",
+  "nav.settings": "Settings",
+  "nav.login": "Sign in",
+  "nav.register": "Register",
+  "settings.title": "Settings",
+  "settings.profile": "Profile",
+  "settings.appearance": "Theme and language",
+  "settings.theme": "Theme",
+  "settings.locale": "Language",
+  "settings.fontSize": "Font size",
+  "settings.save": "Save",
+  "settings.saved": "Settings saved.",
+  "settings.export": "Download data",
+  "settings.delete": "Delete account"
 }

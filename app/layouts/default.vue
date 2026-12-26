@@ -1,11 +1,18 @@
+<script setup lang="ts">
+const { t } = useI18n()
+</script>
+
 <template>
   <div class="container">
     <nav aria-label="Utama">
-      <NuxtLink to="/">NIRWANA</NuxtLink>
-      <NuxtLink to="/artikel/tulis">Tulis</NuxtLink>
-      <NuxtLink to="/anggota">Anggota</NuxtLink>
-      <NuxtLink to="/admin/peta">Peta</NuxtLink>
-      <NuxtLink to="/masuk">Masuk</NuxtLink>
+      <NuxtLink to="/">{{ t('nav.home') }}</NuxtLink>
+      <NuxtLink to="/artikel/tulis">{{ t('nav.write') }}</NuxtLink>
+      <NuxtLink to="/pencarian">Pencarian</NuxtLink>
+      <NuxtLink to="/anggota">{{ t('nav.member') }}</NuxtLink>
+      <NuxtLink to="/admin/peta">{{ t('nav.map') }}</NuxtLink>
+      <NuxtLink to="/pengaturan">{{ t('nav.settings') }}</NuxtLink>
+      <NuxtLink to="/masuk">{{ t('nav.login') }}</NuxtLink>
+      <NuxtLink to="/daftar">{{ t('nav.register') }}</NuxtLink>
     </nav>
     <main>
       <slot />

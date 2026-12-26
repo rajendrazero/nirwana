@@ -12,10 +12,15 @@ export const registerSchema = z.object({
 }).refine((value) => {
   const birthDate = new Date(`${value.birthDate}T00:00:00Z`)
   const today = new Date()
-  const age = today.getUTCFullYear() - birthDate.getUTCFullYear()
-  const isMinor = age < 18
-  return !isMinor || !!value.guardianName && !!value.guardianEmail
-}, { message: 'Nama dan email wali wajib untuk pengguna di bawah 18 tahun' })
+  let age = today.getUTCFullYear() - birthDate.getUTCFullYear()
+  const monthDifference = today.getUTCMonth() - birthDate.getUTCMonth()
+  if (monthDifference < 0 || (monthDifference === 0 && today.getUTCDate() < birthDate.getUTCDate())) {
+    age -= 1
+  }
+  if (age >= 18) return true
+  return !!value.guardianName && !!value.guardianEmail
+    && value.guardianEmail.toLowerCase() !== value.email.toLowerCase()
+}, { message: 'Nama dan email wali wajib, dan email wali harus berbeda dari email pengguna' })
 
 export const loginSchema = z.object({
   login: z.string().trim().min(3).max(254),
@@ -27,6 +32,41 @@ export const settingsSchema = z.object({
   theme: z.enum(['malam_mimpi', 'terang', 'gelap', 'sepia', 'biru_laut', 'kontras_tinggi', 'perangkat']),
   locale: z.enum(['id', 'en']),
   fontSize: z.number().int().min(14).max(24)
+})
+
+export const profileSchema = z.object({
+  displayName: z.string().trim().min(2).max(50),
+  bio: z.string().trim().max(500).optional()
+})
+
+export const deleteAccountSchema = z.object({
+  password: z.string().min(12).max(128),
+  confirmation: z.string().trim().min(1).max(150)
+})
+
+export const exportAccountSchema = z.object({
+  password: z.string().min(12).max(128)
+})
+
+export const verifyEmailSchema = z.object({
+  token: z.string().min(32).max(128)
+})
+
+export const guardianConsentSchema = z.object({
+  token: z.string().min(32).max(128)
+})
+
+export const forgotPasswordSchema = z.object({
+  email: z.email()
+})
+
+export const resetPasswordSchema = z.object({
+  token: z.string().min(32).max(128),
+  password: z.string().min(12).max(128)
+})
+
+export const totpSchema = z.object({
+  otp: z.string().regex(/^\d{6}$/).optional()
 })
 
 export const permissionChangeSchema = z.object({

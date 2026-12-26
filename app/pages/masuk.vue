@@ -44,5 +44,7 @@ async function submit() {
     </label>
     <p v-if="message" role="alert">{{ message }}</p>
     <button type="submit" :disabled="busy">Masuk</button>
+    <p>Belum punya akun? <NuxtLink to="/daftar">Daftar</NuxtLink></p>
+    <p><NuxtLink to="/lupa-sandi">Lupa kata sandi?</NuxtLink></p>
   </form>
 </template>
