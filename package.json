@@ -1,0 +1,38 @@
+{
+  "name": "nirwana",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "nuxt build",
+    "dev": "nuxt dev",
+    "generate": "nuxt generate",
+    "preview": "nuxt preview",
+    "postinstall": "nuxt prepare",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "NODE_OPTIONS=--dns-result-order=ipv4first drizzle-kit migrate",
+    "db:push": "NODE_OPTIONS=--dns-result-order=ipv4first drizzle-kit push",
+    "db:seed": "NODE_OPTIONS=--dns-result-order=ipv4first tsx server/database/seed.ts"
+  },
+  "dependencies": {
+    "@node-rs/argon2": "^2.2.2",
+    "@nuxtjs/color-mode": "4.2.0",
+    "@nuxtjs/i18n": "10.8.0",
+    "@nuxtjs/seo": "6.2.1",
+    "@vite-pwa/nuxt": "2.0.5",
+    "drizzle-orm": "^0.45.4",
+    "nodemailer": "^7.0.13",
+    "nuxt": "^4.7.1",
+    "nuxt-nodemailer": "1.1.4",
+    "nuxt-security": "2.7.0",
+    "nuxt-tiptap-editor": "3.4.0",
+    "pg": "^8.23.1",
+    "vue": "^3.5.46",
+    "vue-router": "^5.5.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1",
+    "drizzle-kit": "^0.31.11",
+    "tsx": "^4.23.16"
+  }
+}

@@ -1,0 +1,40 @@
+<script setup lang="ts">
+useSeoMeta({ title: 'Masuk - NIRWANA' })
+
+const form = reactive({ login: '', password: '' })
+const busy = ref(false)
+const message = ref('')
+const api = useApi()
+
+async function submit() {
+  busy.value = true
+  message.value = ''
+  const response = await api<{ id: number }>('/api/auth/login', {
+    method: 'POST',
+    body: { ...form }
+  })
+  busy.value = false
+
+  if (response.ok) {
+    await navigateTo('/')
+  } else {
+    message.value = response.error.message
+  }
+}
+</script>
+
+<template>
+  <form class="stack" @submit.prevent="submit">
+    <h1>Masuk</h1>
+    <label>
+      Email atau nama pengguna
+      <input v-model="form.login" name="login" autocomplete="username" required>
+    </label>
+    <label>
+      Kata sandi
+      <input v-model="form.password" name="password" type="password" autocomplete="current-password" required>
+    </label>
+    <p v-if="message" role="alert">{{ message }}</p>
+    <button type="submit" :disabled="busy">Masuk</button>
+  </form>
+</template>
