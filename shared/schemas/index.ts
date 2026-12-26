@@ -34,3 +34,39 @@ export const permissionChangeSchema = z.object({
   codes: z.array(z.string().regex(/^[A-Z]{3}-[0-9]{2}$/)).max(100),
   otp: z.string().regex(/^\d{6}$/)
 })
+
+export const createContentSchema = z.object({
+  title: z.string().trim().min(5).max(150),
+  topicId: z.number().int().positive(),
+  subtopicId: z.number().int().positive().optional(),
+  summary: z.string().trim().min(50).max(200),
+  sources: z.array(z.url().refine((value) => value.startsWith('https://'), 'Sumber harus HTTPS')).max(20).default([])
+})
+
+export const draftSchema = z.object({
+  partNo: z.number().int().positive().max(100).default(1),
+  version: z.number().int().positive(),
+  ciphertext: z.string().min(1).max(100_000),
+  iv: z.string().min(1).max(100)
+})
+
+export const submitSchema = z.object({
+  title: z.string().trim().min(5).max(150),
+  summary: z.string().trim().min(50).max(200),
+  body: z.string().trim().min(100).max(50_000),
+  sources: z.array(z.url().refine((value) => value.startsWith('https://'), 'Sumber harus HTTPS')).max(20).default([])
+})
+
+export const reviewSchema = z.object({
+  revisionNo: z.number().int().positive(),
+  approved: z.boolean(),
+  reason: z.string().trim().max(500).optional()
+}).refine((value) => value.approved || !!value.reason?.trim(), {
+  message: 'Alasan wajib bila revisi ditolak'
+})
+
+export const commentSchema = z.object({
+  contentId: z.number().int().positive(),
+  body: z.string().trim().min(1).max(2000),
+  parentId: z.number().int().positive().optional()
+})
