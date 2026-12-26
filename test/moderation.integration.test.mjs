@@ -223,7 +223,7 @@ test('moderation reports, authorization, takedowns, audit, and comments work end
         method: 'POST',
         body: { targetType: 'content', targetId: articleId, reason: 'spam' }
       })
-      assert.equal(anonymous.status, 401)
+      assert.equal(anonymous.status, 401, `${JSON.stringify(anonymous.body)}\n${serverOutput}`)
 
       const invalid = await request('/api/moderation/reports', {
         method: 'POST',
@@ -586,6 +586,254 @@ test('moderation reports, authorization, takedowns, audit, and comments work end
         [adminId]
       )
       assert.ok(audit.rows[0].count >= 8)
+    })
+
+    await t.test('submission and review cover every moderated content kind', async () => {
+      const workflowOwnerId = await createUser('workflow_owner')
+      const workflowReviewerId = await createUser('workflow_reviewer')
+      await client.query(
+        `INSERT INTO permissions(code,module,name_id,name_en,is_default,lock_state) VALUES
+          ('ART-03','article','Buat artikel','Create article',true,'editable'),
+          ('ART-04','article','Edit artikel sendiri','Edit own article',true,'editable'),
+          ('SEN-01','literary','Buat karya','Create literary work',true,'editable'),
+          ('SEN-02','literary','Edit karya sendiri','Edit own literary work',true,'editable'),
+          ('SEN-06','literary','Review karya','Review literary work',false,'editable'),
+          ('BKS-01','collab','Buat kerjasama','Create collaboration',false,'editable'),
+          ('BKS-02','collab','Review kerjasama','Review collaboration',false,'editable'),
+          ('BKS-05','collab','Edit kerjasama sendiri','Edit own collaboration',false,'editable'),
+          ('EVT-01','event','Buat event','Create event',false,'editable'),
+          ('EVT-02','event','Edit event sendiri','Edit own event',false,'editable'),
+          ('EVT-04','event','Review event','Review event',false,'editable'),
+          ('LAP-01','report','Buat laporan','Create activity report',false,'editable'),
+          ('LAP-02','report','Edit laporan sendiri','Edit own activity report',false,'editable'),
+          ('LAP-04','report','Review laporan','Review activity report',false,'editable')
+         ON CONFLICT (code) DO NOTHING`
+      )
+      await client.query(
+        `INSERT INTO user_permissions(user_id,code) VALUES
+          ($1,'SEN-01'),($1,'SEN-02'),($1,'BKS-01'),($1,'BKS-05'),
+          ($1,'EVT-01'),($1,'EVT-02'),($1,'EVT-04'),($1,'LAP-01'),($1,'LAP-02'),
+          ($1,'ART-03'),($1,'ART-04'),
+          ($2,'ART-11'),($2,'SEN-06'),($2,'BKS-02'),($2,'EVT-04'),($2,'LAP-04')`,
+        [workflowOwnerId, workflowReviewerId]
+      )
+
+      const topic = await client.query(
+        `INSERT INTO topics(name_id,name_en) VALUES('Workflow Topic','Workflow Topic') RETURNING id`
+      )
+      const articleInput = {
+        title: 'Workflow Review Article',
+        topicId: Number(topic.rows[0].id),
+        summary: 'A review workflow article summary that meets the minimum required length.',
+        body: 'A'.repeat(120)
+      }
+      const articleDraft = await request('/api/contents', {
+        method: 'POST',
+        user: 'workflow_owner',
+        body: articleInput
+      })
+      assert.equal(articleDraft.status, 200, JSON.stringify(articleDraft.body))
+      const articleSubmit = await request(`/api/contents/${articleDraft.body.data.id}/submit`, {
+        method: 'POST',
+        user: 'workflow_owner',
+        body: articleInput
+      })
+      assert.equal(articleSubmit.status, 200, JSON.stringify(articleSubmit.body))
+      const articleReview = await request(`/api/contents/${articleDraft.body.data.id}/review`, {
+        method: 'POST',
+        user: 'workflow_reviewer',
+        body: { revisionNo: articleSubmit.body.data.revisionNo, approved: true }
+      })
+      assert.equal(articleReview.status, 200, JSON.stringify(articleReview.body))
+
+      const collaborationInput = {
+        title: 'Volunteer Writing Help',
+        collabType: 'bantuan',
+        description: 'A collaboration description that is long enough to pass the required minimum.',
+        organizer: 'Original Organizer',
+        publicContact: 'hello@example.test'
+      }
+      const collaborationDraft = await request('/api/collaboration', {
+        method: 'POST',
+        user: 'workflow_owner',
+        body: collaborationInput
+      })
+      assert.equal(collaborationDraft.status, 200, `${JSON.stringify(collaborationDraft.body)}\n${serverOutput}`)
+      const collaborationId = collaborationDraft.body.data.id
+
+      const collaborationSubmit = await request(`/api/contents/${collaborationId}/submit`, {
+        method: 'POST',
+        user: 'workflow_owner',
+        body: { ...collaborationInput, organizer: 'Pending Organizer' }
+      })
+      assert.equal(collaborationSubmit.status, 200, JSON.stringify(collaborationSubmit.body))
+      assert.equal(collaborationSubmit.body.data.state, 'waiting')
+      const queued = await request('/api/contents/pending', { user: 'workflow_reviewer' })
+      assert.equal(queued.status, 200, JSON.stringify(queued.body))
+      assert.equal(
+        queued.body.data.some((item) => item.kind === 'collaboration' && Number(item.id) === Number(collaborationId)),
+        true,
+        JSON.stringify(queued.body.data)
+      )
+      const pendingDetails = await request(
+        `/api/contents/${collaborationId}/review?revisionNo=${collaborationSubmit.body.data.revisionNo}`,
+        { user: 'workflow_reviewer' }
+      )
+      assert.equal(pendingDetails.status, 200, JSON.stringify(pendingDetails.body))
+      assert.equal(pendingDetails.body.data.metadata.organizer, 'Pending Organizer')
+      const notAllowedToReview = await request(`/api/contents/${collaborationId}/review`, {
+        method: 'POST',
+        user: 'article_moderator',
+        body: { revisionNo: collaborationSubmit.body.data.revisionNo, approved: true }
+      })
+      assert.equal(notAllowedToReview.status, 403)
+      const rejected = await request(`/api/contents/${collaborationId}/review`, {
+        method: 'POST',
+        user: 'workflow_reviewer',
+        body: { revisionNo: collaborationSubmit.body.data.revisionNo, approved: false, reason: 'Please clarify the intended audience.' }
+      })
+      assert.equal(rejected.status, 200, JSON.stringify(rejected.body))
+      const rejectedOwnerView = await request(`/api/contents/${collaborationId}/mine`, {
+        user: 'workflow_owner'
+      })
+      assert.equal(rejectedOwnerView.body.data.reviewReason, 'Please clarify the intended audience.')
+      const resubmitted = await request(`/api/contents/${collaborationId}/submit`, {
+        method: 'POST',
+        user: 'workflow_owner',
+        body: { ...collaborationInput, organizer: 'Approved Organizer' }
+      })
+      assert.equal(resubmitted.status, 200, JSON.stringify(resubmitted.body))
+      const approved = await request(`/api/contents/${collaborationId}/review`, {
+        method: 'POST',
+        user: 'workflow_reviewer',
+        body: { revisionNo: resubmitted.body.data.revisionNo, approved: true }
+      })
+      assert.equal(approved.status, 200, JSON.stringify(approved.body))
+      const collabDetails = await client.query(
+        'SELECT organizer FROM collab_details WHERE content_id=$1',
+        [collaborationId]
+      )
+      assert.equal(collabDetails.rows[0].organizer, 'Approved Organizer')
+
+      const literaryInput = {
+        workType: 'cerpen',
+        title: 'A Literary Short Story',
+        synopsis: 'A synopsis long enough for this short story.',
+        body: 'A'.repeat(120),
+        contentWarning: 'Mild peril'
+      }
+      const literaryDraft = await request('/api/literary', {
+        method: 'POST',
+        user: 'workflow_owner',
+        body: literaryInput
+      })
+      assert.equal(literaryDraft.status, 200, JSON.stringify(literaryDraft.body))
+      const literaryId = literaryDraft.body.data.id
+      const literarySubmit = await request(`/api/contents/${literaryId}/submit`, {
+        method: 'POST',
+        user: 'workflow_owner',
+        body: literaryInput
+      })
+      assert.equal(literarySubmit.status, 200, JSON.stringify(literarySubmit.body))
+      const literaryReview = await request(`/api/contents/${literaryId}/review`, {
+        method: 'POST',
+        user: 'workflow_reviewer',
+        body: { revisionNo: literarySubmit.body.data.revisionNo, approved: true }
+      })
+      assert.equal(literaryReview.status, 200, JSON.stringify(literaryReview.body))
+      const workDetails = await client.query(
+        'SELECT content_warning FROM work_details WHERE content_id=$1',
+        [literaryId]
+      )
+      assert.equal(workDetails.rows[0].content_warning, 'Mild peril')
+
+      const eventStartsAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
+      const eventEndsAt = new Date(Date.now() + 26 * 60 * 60 * 1000).toISOString()
+      const updatedEventStartsAt = new Date(Date.now() + 8 * 24 * 60 * 60 * 1000).toISOString()
+      const updatedEventEndsAt = new Date(Date.now() + 8 * 24 * 60 * 60 * 1000 + 2 * 60 * 60 * 1000).toISOString()
+      const eventInput = {
+        title: 'A Community Reading Event',
+        description: 'A detailed event description with enough text to pass validation.',
+        startsAt: eventStartsAt,
+        endsAt: eventEndsAt,
+        mode: 'daring',
+        onlineUrl: 'https://example.test/reading'
+      }
+      const eventDraft = await request('/api/events', {
+        method: 'POST',
+        user: 'workflow_owner',
+        body: eventInput
+      })
+      assert.equal(eventDraft.status, 200, JSON.stringify(eventDraft.body))
+      const eventId = eventDraft.body.data.id
+      const changedEvent = {
+        ...eventInput,
+        startsAt: updatedEventStartsAt,
+        endsAt: updatedEventEndsAt
+      }
+      const eventSubmit = await request(`/api/contents/${eventId}/submit`, {
+        method: 'POST',
+        user: 'workflow_owner',
+        body: changedEvent
+      })
+      assert.equal(eventSubmit.status, 200, JSON.stringify(eventSubmit.body))
+      const beforeApproval = await client.query(
+        'SELECT starts_at FROM event_details WHERE content_id=$1',
+        [eventId]
+      )
+      assert.equal(beforeApproval.rows[0].starts_at.toISOString(), eventInput.startsAt)
+      const selfApproval = await request(`/api/contents/${eventId}/review`, {
+        method: 'POST',
+        user: 'workflow_owner',
+        body: { revisionNo: eventSubmit.body.data.revisionNo, approved: true }
+      })
+      assert.equal(selfApproval.status, 403)
+      const eventApproved = await request(`/api/contents/${eventId}/review`, {
+        method: 'POST',
+        user: 'workflow_reviewer',
+        body: { revisionNo: eventSubmit.body.data.revisionNo, approved: true }
+      })
+      assert.equal(eventApproved.status, 200, JSON.stringify(eventApproved.body))
+      const afterApproval = await client.query(
+        'SELECT starts_at FROM event_details WHERE content_id=$1',
+        [eventId]
+      )
+      assert.equal(afterApproval.rows[0].starts_at.toISOString(), changedEvent.startsAt)
+
+      const reportSummary = 'R'.repeat(250)
+      const reportInput = {
+        title: 'Community Reading Activity Report',
+        activityDate: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
+        summary: reportSummary,
+        body: 'B'.repeat(120)
+      }
+      const reportDraft = await request('/api/reports', {
+        method: 'POST',
+        user: 'workflow_owner',
+        body: reportInput
+      })
+      assert.equal(reportDraft.status, 200, JSON.stringify(reportDraft.body))
+      const reportId = reportDraft.body.data.id
+      const reportSubmit = await request(`/api/contents/${reportId}/submit`, {
+        method: 'POST',
+        user: 'workflow_owner',
+        body: reportInput
+      })
+      assert.equal(reportSubmit.status, 200, JSON.stringify(reportSubmit.body))
+      const reportReview = await request(`/api/contents/${reportId}/review`, {
+        method: 'POST',
+        user: 'workflow_reviewer',
+        body: { revisionNo: reportSubmit.body.data.revisionNo, approved: true }
+      })
+      assert.equal(reportReview.status, 200, JSON.stringify(reportReview.body))
+      const savedReport = await client.query(
+        `SELECT c.status,r.summary
+         FROM contents c JOIN content_revisions r ON r.content_id=c.id AND r.state='published'
+         WHERE c.id=$1`,
+        [reportId]
+      )
+      assert.equal(savedReport.rows[0].status, 'published')
+      assert.equal(savedReport.rows[0].summary, reportSummary)
     })
 
     await t.test('admin activity log filters, exports, and flags repeated failed sign-ins', async () => {

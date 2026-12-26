@@ -163,6 +163,10 @@ export const reviewSchema = z.object({
   message: 'Alasan wajib bila revisi ditolak'
 })
 
+export const reviewRevisionQuerySchema = z.object({
+  revisionNo: z.coerce.number().int().positive()
+})
+
 export const discussionSchema = z.object({
   title: z.string().trim().min(5).max(150),
   topicId: z.number().int().positive(),
@@ -180,6 +184,11 @@ export const literaryWorkSchema = z.object({
   if (value.workType === 'puisi') return value.body.length >= 10 && value.body.length <= 10_000
   return value.body.length >= 100 && value.body.length <= 50_000
 }, { message: 'Isi karya tidak memenuhi batas panjang' })
+
+export const literaryRevisionMetadataSchema = z.object({
+  workType: z.enum(['novel', 'cerpen', 'puisi', 'lainnya']),
+  contentWarning: z.string().trim().max(100).optional()
+})
 
 export const pollSchema = z.object({
   question: z.string().trim().min(5).max(150),
@@ -203,6 +212,13 @@ export const collaborationSchema = z.object({
   validUntil: z.iso.datetime().optional()
 })
 
+export const collaborationRevisionMetadataSchema = collaborationSchema.pick({
+  collabType: true,
+  organizer: true,
+  publicContact: true,
+  validUntil: true
+})
+
 export const eventSchema = z.object({
   title: z.string().trim().min(5).max(150),
   description: z.string().trim().min(50).max(10_000),
@@ -215,12 +231,25 @@ export const eventSchema = z.object({
   .refine((value) => value.mode !== 'tatap_muka' && value.mode !== 'campuran' || !!value.location?.trim(), 'Lokasi wajib untuk event tatap muka atau campuran')
   .refine((value) => value.mode !== 'daring' && value.mode !== 'campuran' || !!value.onlineUrl, 'Tautan daring wajib untuk event daring atau campuran')
 
+export const eventRevisionMetadataSchema = z.object({
+  startsAt: z.iso.datetime(),
+  endsAt: z.iso.datetime(),
+  mode: z.enum(['tatap_muka', 'daring', 'campuran']),
+  location: z.string().trim().max(200).optional(),
+  onlineUrl: z.url().refine((value) => value.startsWith('https://')).optional()
+})
+
 export const reportSchema = z.object({
   title: z.string().trim().min(5).max(150),
   eventId: z.number().int().positive().optional(),
   activityDate: z.iso.datetime().refine((value) => Date.parse(value) <= Date.now(), 'Tanggal kegiatan tidak boleh di masa depan'),
   summary: z.string().trim().min(50).max(500),
   body: z.string().trim().min(100).max(50_000)
+})
+
+export const reportRevisionMetadataSchema = z.object({
+  eventId: z.number().int().positive().optional(),
+  activityDate: z.iso.datetime().refine((value) => Date.parse(value) <= Date.now(), 'Tanggal kegiatan tidak boleh di masa depan')
 })
 
 export const addressSchema = z.object({

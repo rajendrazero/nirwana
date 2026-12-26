@@ -1,9 +1,11 @@
 import {
   bigint,
   boolean,
+  foreignKey,
   index,
   inet,
   integer,
+  jsonb,
   pgTable,
   primaryKey,
   text,
@@ -204,12 +206,24 @@ export const contentRevisions = pgTable('content_revisions', {
   contentId: bigint('content_id', { mode: 'number' }).notNull().references(() => contents.id, { onDelete: 'cascade' }),
   revisionNo: integer('revision_no').notNull(),
   title: varchar('title', { length: 150 }).notNull(),
-  summary: varchar('summary', { length: 200 }).notNull(),
+  summary: varchar('summary', { length: 500 }).notNull(),
   body: text('body').notNull(),
   state: varchar('state', { length: 30 }).notNull(),
   submittedAt: timestamp('submitted_at', { withTimezone: true }).notNull().defaultNow()
 }, (table) => [
   primaryKey({ columns: [table.contentId, table.revisionNo] })
+])
+
+export const contentRevisionMetadata = pgTable('content_revision_metadata', {
+  contentId: bigint('content_id', { mode: 'number' }).notNull(),
+  revisionNo: integer('revision_no').notNull(),
+  metadata: jsonb('metadata').$type<Record<string, unknown>>().notNull()
+}, (table) => [
+  primaryKey({ columns: [table.contentId, table.revisionNo] }),
+  foreignKey({
+    columns: [table.contentId, table.revisionNo],
+    foreignColumns: [contentRevisions.contentId, contentRevisions.revisionNo]
+  }).onDelete('cascade')
 ])
 
 export const reviews = pgTable('reviews', {

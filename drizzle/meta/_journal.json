@@ -71,6 +71,20 @@
       "when": 1798311378572,
       "tag": "0009_blushing_goblin_queen",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798312401698,
+      "tag": "0010_superb_karnak",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798312555561,
+      "tag": "0011_absent_martin_li",
+      "breakpoints": true
     }
   ]
 }

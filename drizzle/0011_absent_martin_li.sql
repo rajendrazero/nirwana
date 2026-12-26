@@ -1,0 +1,1 @@
+ALTER TABLE "content_revisions" ALTER COLUMN "summary" SET DATA TYPE varchar(500);
