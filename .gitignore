@@ -13,6 +13,7 @@ node_modules
 logs
 *.log
 *.dump
+.admin-credentials.json
 
 # Misc
 .DS_Store

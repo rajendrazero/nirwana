@@ -5,7 +5,7 @@ useSeoMeta({
   robots: 'noindex, nofollow'
 })
 
-const form = reactive({ login: '', password: '' })
+const form = reactive({ login: '', password: '', otp: '' })
 const busy = ref(false)
 const message = ref('')
 const api = useApi()
@@ -15,7 +15,7 @@ async function submit() {
   message.value = ''
   const response = await api<{ id: number }>('/api/auth/login', {
     method: 'POST',
-    body: { ...form }
+    body: { ...form, otp: form.otp || undefined }
   })
   busy.value = false
 
@@ -37,6 +37,10 @@ async function submit() {
     <label>
       Kata sandi
       <input v-model="form.password" name="password" type="password" autocomplete="current-password" required>
+    </label>
+    <label>
+      Kode dua langkah
+      <input v-model="form.otp" name="otp" inputmode="numeric" maxlength="6" autocomplete="one-time-code">
     </label>
     <p v-if="message" role="alert">{{ message }}</p>
     <button type="submit" :disabled="busy">Masuk</button>

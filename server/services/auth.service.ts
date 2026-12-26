@@ -79,7 +79,7 @@ export async function loginAccount(event: H3Event) {
   )
   if (totp.rows[0]) {
     if (!input.otp) throw createError({ statusCode: 401, statusMessage: 'UNAUTHORIZED' })
-    const secretEnc = Buffer.from(totp.rows[0].secret_enc)
+    const secretEnc = Buffer.from(totp.rows[0].secret_enc, 'base64')
     if (!verifyTotp(secretEnc, input.otp)) {
       throw createError({ statusCode: 401, statusMessage: 'UNAUTHORIZED' })
     }

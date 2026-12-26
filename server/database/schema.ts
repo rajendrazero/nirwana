@@ -34,6 +34,46 @@ export const userSettings = pgTable('user_settings', {
   fontSize: integer('font_size').notNull().default(16)
 })
 
+export const authTokens = pgTable('auth_tokens', {
+  tokenHash: text('token_hash').primaryKey(),
+  userId: bigint('user_id', { mode: 'number' }).notNull().references(() => users.id, { onDelete: 'cascade' }),
+  purpose: varchar('purpose', { length: 30 }).notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  usedAt: timestamp('used_at', { withTimezone: true })
+})
+
+export const userTotp = pgTable('user_totp', {
+  userId: bigint('user_id', { mode: 'number' }).primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  secretEnc: text('secret_enc').notNull(),
+  enabledAt: timestamp('enabled_at', { withTimezone: true })
+})
+
+export const recoveryCodes = pgTable('recovery_codes', {
+  userId: bigint('user_id', { mode: 'number' }).notNull().references(() => users.id, { onDelete: 'cascade' }),
+  codeHash: text('code_hash').notNull(),
+  usedAt: timestamp('used_at', { withTimezone: true })
+}, (table) => [
+  primaryKey({ columns: [table.userId, table.codeHash] })
+])
+
+export const userKeys = pgTable('user_keys', {
+  userId: bigint('user_id', { mode: 'number' }).primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  wrappedKey: text('wrapped_key').notNull(),
+  recoveryWrappedKey: text('recovery_wrapped_key').notNull()
+})
+
+export const reservedUsernames = pgTable('reserved_usernames', {
+  username: varchar('username', { length: 30 }).primaryKey(),
+  releaseAt: timestamp('release_at', { withTimezone: true })
+})
+
+export const guardianConsents = pgTable('guardian_consents', {
+  userId: bigint('user_id', { mode: 'number' }).primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  guardianName: varchar('guardian_name', { length: 100 }).notNull(),
+  guardianEmail: varchar('guardian_email', { length: 254 }).notNull(),
+  verifiedAt: timestamp('verified_at', { withTimezone: true })
+})
+
 export const sessions = pgTable('sessions', {
   tokenHash: text('token_hash').primaryKey(),
   userId: bigint('user_id', { mode: 'number' }).notNull().references(() => users.id, { onDelete: 'cascade' }),
