@@ -5,6 +5,7 @@ useSeoMeta({ title: 'Pengaturan - NIRWANA', robots: 'noindex, nofollow' })
 const { locale, setLocale, t } = useI18n()
 const colorMode = useColorMode()
 const api = useApi()
+const deleteConfirmationWord = computed(() => locale.value === 'en' ? 'DELETE' : 'HAPUS')
 
 const form = reactive({
   displayName: '',
@@ -189,8 +190,20 @@ onMounted(async () => {
 
     <section class="stack">
       <h2>{{ t('settings.delete') }}</h2>
-      <label>Konfirmasi ketik nama tampilan atau nama pengguna<input v-model="deleteConfirmation" maxlength="150" required></label>
-      <button type="button" @click="deleteAccount">{{ t('settings.delete') }}</button>
+      <p>{{ t('settings.deleteSummary') }}</p>
+      <ul>
+        <li>{{ t('settings.deleteProfile') }}</li>
+        <li>{{ t('settings.deleteContent') }}</li>
+        <li>{{ t('settings.deleteInteractions') }}</li>
+        <li>{{ t('settings.deleteSecurityData') }}</li>
+      </ul>
+      <p>{{ t('settings.deleteExportOffer') }}</p>
+      <button type="button" :disabled="!password" @click="exportData">{{ t('settings.export') }}</button>
+      <label>{{ t('settings.deleteConfirmation', { word: deleteConfirmationWord }) }}
+        <input v-model="deleteConfirmation" :placeholder="deleteConfirmationWord" :aria-describedby="'delete-confirmation-hint'" required>
+      </label>
+      <p id="delete-confirmation-hint">{{ t('settings.deleteConfirmationHint', { word: deleteConfirmationWord }) }}</p>
+      <button type="button" :disabled="!password || deleteConfirmation !== deleteConfirmationWord" @click="deleteAccount">{{ t('settings.delete') }}</button>
     </section>
 
     <p v-if="message" role="status">{{ message }}</p>

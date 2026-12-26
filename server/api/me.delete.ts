@@ -13,10 +13,6 @@ export default defineEventHandler((event) => defineApi(event, async () => {
   if (!user.rows[0] || !(await verifyPassword(user.rows[0].password_hash, input.password))) {
     throw createError({ statusCode: 403, statusMessage: 'FORBIDDEN' })
   }
-  if (input.confirmation !== user.rows[0].username && input.confirmation !== user.rows[0].display_name) {
-    throw createError({ statusCode: 422, statusMessage: 'VALIDATION' })
-  }
-
   await withTransaction(async (client) => {
     await client.query('DELETE FROM sessions WHERE user_id = $1', [auth.user.id])
     await client.query('DELETE FROM users WHERE id = $1', [auth.user.id])

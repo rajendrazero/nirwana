@@ -21,5 +21,13 @@
   "settings.save": "Save",
   "settings.saved": "Settings saved.",
   "settings.export": "Download data",
-  "settings.delete": "Delete account"
+  "settings.delete": "Delete account",
+  "settings.deleteSummary": "Account deletion is permanent. The following data will be deleted:",
+  "settings.deleteProfile": "Your profile, settings, permissions, sessions, and account keys.",
+  "settings.deleteContent": "Your articles, works, drafts, events, collaborations, reports, and uploaded files.",
+  "settings.deleteInteractions": "Your discussions, polls, comments, votes, and replies.",
+  "settings.deleteSecurityData": "Your home address and permanent membership data.",
+  "settings.deleteExportOffer": "You can download a copy of your data before deleting your account. Enter your password above to download.",
+  "settings.deleteConfirmation": "Type {word} to confirm account deletion.",
+  "settings.deleteConfirmationHint": "Your password and exact confirmation are required. This action cannot be undone."
 }

@@ -21,5 +21,13 @@
   "settings.save": "Simpan",
   "settings.saved": "Pengaturan tersimpan.",
   "settings.export": "Unduh data",
-  "settings.delete": "Hapus akun"
+  "settings.delete": "Hapus akun",
+  "settings.deleteSummary": "Penghapusan akun bersifat permanen. Data berikut akan dihapus:",
+  "settings.deleteProfile": "Profil, pengaturan, izin, sesi, dan kunci akun.",
+  "settings.deleteContent": "Tulisan, karya, draf, event, kerjasama, laporan, dan berkas milik Anda.",
+  "settings.deleteInteractions": "Diskusi, voting, komentar, suara, dan balasan milik Anda.",
+  "settings.deleteSecurityData": "Alamat serta data keanggotaan tetap Anda.",
+  "settings.deleteExportOffer": "Anda dapat mengunduh salinan data sebelum menghapus akun. Masukkan kata sandi di atas untuk mengunduh.",
+  "settings.deleteConfirmation": "Ketik {word} untuk mengonfirmasi penghapusan akun.",
+  "settings.deleteConfirmationHint": "Kata sandi dan konfirmasi yang tepat wajib diisi. Proses ini tidak dapat dibatalkan."
 }
