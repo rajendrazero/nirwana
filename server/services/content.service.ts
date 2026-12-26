@@ -85,6 +85,7 @@ export async function submitContent(event: H3Event) {
     const content = await client.query('SELECT owner_id, status FROM contents WHERE id = $1', [id])
     if (!content.rows[0]) throw createError({ statusCode: 404, statusMessage: 'NOT_FOUND' })
     if (content.rows[0].owner_id !== auth.user.id) throw createError({ statusCode: 403, statusMessage: 'FORBIDDEN' })
+    if (content.rows[0].status === 'waiting') throw createError({ statusCode: 409, statusMessage: 'CONFLICT' })
 
     const latest = await client.query('SELECT COALESCE(MAX(revision_no), 0) AS revision FROM content_revisions WHERE content_id = $1', [id])
     const revisionNo = Number(latest.rows[0].revision) + 1
