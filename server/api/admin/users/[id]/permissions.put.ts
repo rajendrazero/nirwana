@@ -1,3 +1,5 @@
+import { permissionChangeSchema } from '../../../../../shared/schemas/index'
+
 export default defineEventHandler((event) => defineApi(event, async () => {
   if (!requireAuth(event).user.isAdmin) {
     throw createError({ statusCode: 403, statusMessage: 'FORBIDDEN' })

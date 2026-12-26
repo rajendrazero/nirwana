@@ -1,4 +1,4 @@
-import type { ApiResponse } from '../../../shared/types/api'
+import type { ApiResponse } from '../../shared/types/api'
 
 export function useApi() {
   return async function request<T>(url: string, options: {

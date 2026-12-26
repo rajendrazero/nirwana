@@ -1,3 +1,5 @@
+import { settingsSchema } from '../../../shared/schemas/index'
+
 export default defineEventHandler((event) => defineApi(event, async () => {
   const auth = requireAuth(event)
   requirePermission(event, 'AKN-02')

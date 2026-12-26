@@ -14,7 +14,8 @@
     "db:seed": "NODE_OPTIONS=--dns-result-order=ipv4first tsx server/database/seed.ts",
     "db:backup-check": "node scripts/backup-check.mjs",
     "db:restore-check": "node scripts/restore-check.mjs",
-    "test:stage6": "node --test test/stage6-smoke.test.mjs"
+    "test:stage6": "node --test test/stage6-smoke.test.mjs",
+    "test:typecheck": "vue-tsc -p .nuxt/tsconfig.json --noEmit"
   },
   "dependencies": {
     "@node-rs/argon2": "^2.2.2",
@@ -36,6 +37,8 @@
   "devDependencies": {
     "@types/pg": "^8.23.1",
     "drizzle-kit": "^0.31.11",
-    "tsx": "^4.23.16"
+    "tsx": "^4.23.16",
+    "typescript": "~5.9.3",
+    "vue-tsc": "^3.4.4"
   }
 }
