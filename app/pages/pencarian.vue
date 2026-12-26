@@ -60,7 +60,7 @@ if (q.value) await search()
     <p v-if="message" role="alert">{{ message }}</p>
     <p v-else-if="q && items.length === 0">Tidak ada hasil.</p>
     <article v-for="item in items" :key="item.id">
-      <h2>{{ item.title }}</h2>
+      <h2><NuxtLink :to="`/konten/${item.id}`">{{ item.title }}</NuxtLink></h2>
       <p>{{ item.summary }}</p>
       <small>{{ item.author }}</small>
     </article>

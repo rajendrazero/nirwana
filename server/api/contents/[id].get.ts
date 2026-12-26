@@ -5,8 +5,17 @@ export default defineEventHandler((event) => defineApi(event, async () => {
   }
 
   const result = await useDatabase().query(
-    `SELECT c.id, c.kind, r.title, r.summary, r.body,
-            u.display_name AS author, c.published_at AS "publishedAt"
+    `SELECT c.id,c.kind,r.title,r.summary,r.body,
+            u.display_name AS author,c.published_at AS "publishedAt",
+            ed.starts_at AS "startsAt",ed.ends_at AS "endsAt",ed.mode AS "eventMode",
+            ed.location,ed.online_url AS "onlineUrl",
+            cd.collab_type AS "collabType",cd.organizer,cd.public_contact AS "publicContact",
+            cd.valid_until AS "validUntil",
+            rd.activity_date AS "activityDate",rd.event_id AS "eventId",
+            wd.work_type AS "workType",wd.content_warning AS "contentWarning",
+            pd.ends_at AS "pollEndsAt",pd.description AS "pollDescription",
+            COALESCE(po.options,'[]'::json) AS options,
+            COALESCE(ch.chapter_list,'[]'::json) AS chapters
        FROM contents c
        JOIN users u ON u.id = c.owner_id
        JOIN LATERAL (
@@ -16,7 +25,35 @@ export default defineEventHandler((event) => defineApi(event, async () => {
          ORDER BY cr.revision_no DESC
          LIMIT 1
        ) r ON true
-      WHERE c.id = $1 AND c.kind = 'article' AND c.status = 'published'`,
+       LEFT JOIN event_details ed ON ed.content_id=c.id
+       LEFT JOIN collab_details cd ON cd.content_id=c.id
+       LEFT JOIN report_details rd ON rd.content_id=c.id
+       LEFT JOIN work_details wd ON wd.content_id=c.id
+       LEFT JOIN poll_details pd ON pd.content_id=c.id
+       LEFT JOIN LATERAL (
+         SELECT json_agg(json_build_object(
+           'optionNo',o.option_no,'label',o.label,'votes',COALESCE(vote_counts.count,0)
+         ) ORDER BY o.option_no) AS options
+         FROM poll_options o
+         LEFT JOIN LATERAL (
+           SELECT count(*)::int AS count FROM votes v
+           WHERE v.poll_id=o.poll_id AND v.option_no=o.option_no
+         ) vote_counts ON true
+         WHERE o.poll_id=c.id
+       ) po ON true
+       LEFT JOIN LATERAL (
+         SELECT json_agg(json_build_object(
+           'chapterNo',published.chapter_no,'title',published.title,'body',published.body
+         ) ORDER BY published.chapter_no) AS chapter_list
+         FROM (
+           SELECT DISTINCT ON (cr.chapter_no)
+                  cr.chapter_no,cr.title,cr.body
+           FROM chapter_revisions cr
+           WHERE cr.content_id=c.id AND cr.state='published'
+           ORDER BY cr.chapter_no,cr.revision_no DESC
+         ) published
+       ) ch ON true
+      WHERE c.id=$1 AND c.status='published'`,
     [id]
   )
 

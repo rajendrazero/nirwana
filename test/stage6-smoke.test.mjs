@@ -60,6 +60,11 @@ test('halaman pencarian tersedia', async () => {
   assert.equal(response.status, 200)
 })
 
+test('halaman detail konten tersedia', async () => {
+  const { response } = await get('/konten/1')
+  assert.equal(response.status, 200)
+})
+
 test('login invalid mengembalikan 422', async () => {
   const { response, body } = await get('/api/auth/login', {
     method: 'POST',

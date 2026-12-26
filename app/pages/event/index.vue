@@ -1,7 +1,21 @@
 <script setup lang="ts">
-definePageMeta({ middleware: 'auth' })
 useSeoMeta({ title: 'Event - NIRWANA' })
+interface EventItem {
+  id: number
+  title: string
+  summary: string
+  startsAt: string
+  endsAt: string
+  mode: string
+  location: string | null
+  onlineUrl: string | null
+}
+
 const api = useApi()
+const { refresh, can } = useAuth()
+const eventsResponse = await useFetch<{ ok: boolean; data: EventItem[] }>('/api/events')
+const events = computed(() => eventsResponse.data.value?.ok ? eventsResponse.data.value.data : [])
+const canCreate = computed(() => can('EVT-01'))
 const form = reactive({ title: '', description: '', startsAt: '', endsAt: '', mode: 'tatap_muka', location: '', onlineUrl: '' })
 const message = ref('')
 async function submit() {
@@ -19,10 +33,25 @@ async function submit() {
   })
   message.value = response.ok ? 'Draf event tersimpan.' : response.error.message
 }
+
+onMounted(refresh)
 </script>
 <template>
-  <form class="stack" @submit.prevent="submit">
-    <h1>Buat event</h1>
+  <section class="stack">
+    <h1>Event mendatang</h1>
+    <p v-if="eventsResponse.pending.value">Memuat event...</p>
+    <p v-else-if="eventsResponse.error.value" role="alert">Event gagal dimuat.</p>
+    <p v-else-if="events.length === 0">Belum ada event terbit.</p>
+    <article v-for="event in events" :key="event.id">
+      <h2><NuxtLink :to="`/konten/${event.id}`">{{ event.title }}</NuxtLink></h2>
+      <p>{{ event.summary }}</p>
+      <p>{{ new Date(event.startsAt).toLocaleString() }} – {{ new Date(event.endsAt).toLocaleString() }}</p>
+      <p>{{ event.mode }}<span v-if="event.location"> · {{ event.location }}</span></p>
+    </article>
+  </section>
+
+  <form v-if="canCreate" class="stack" @submit.prevent="submit">
+    <h2>Buat event</h2>
     <label>Nama event<input v-model="form.title" minlength="5" maxlength="150" required></label>
     <label>Deskripsi<textarea v-model="form.description" minlength="50" maxlength="10000" required /></label>
     <label>Mulai<input v-model="form.startsAt" type="datetime-local" required></label>
