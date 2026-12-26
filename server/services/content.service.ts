@@ -1,4 +1,10 @@
 import type { H3Event } from 'h3'
+import {
+  createContentSchema,
+  draftSchema,
+  reviewSchema,
+  submitSchema
+} from '../../shared/schemas/index'
 
 export async function listPublished(event: H3Event, kind: string, page: number) {
   const safeKind = ['article'].includes(kind) ? kind : 'article'

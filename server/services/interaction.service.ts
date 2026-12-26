@@ -1,4 +1,5 @@
 import type { H3Event } from 'h3'
+import { commentSchema } from '../../shared/schemas/index'
 
 export async function createComment(event: H3Event) {
   const auth = requirePermission(event, 'ART-05')
