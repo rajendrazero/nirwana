@@ -1,6 +1,29 @@
 import type { H3Event } from 'h3'
 import { commentSchema } from '../../shared/schemas/index'
 
+export async function listComments(event: H3Event, contentId: number) {
+  if (!Number.isInteger(contentId) || contentId <= 0) {
+    throw createError({ statusCode: 422, statusMessage: 'VALIDATION' })
+  }
+
+  const result = await useDatabase().query(
+    `SELECT c.id, c.body, c.created_at AS "createdAt", u.display_name AS author,
+            cr.parent_id AS "parentId"
+       FROM comments c
+       JOIN users u ON u.id = c.author_id
+       LEFT JOIN root_comments rc ON rc.comment_id = c.id
+       LEFT JOIN comment_replies cr ON cr.comment_id = c.id
+      WHERE rc.content_id = $1
+         OR cr.parent_id IN (
+           SELECT rr.comment_id FROM root_comments rr WHERE rr.content_id = $1
+         )
+      ORDER BY c.created_at ASC`,
+    [contentId]
+  )
+
+  return success(event, result.rows)
+}
+
 export async function createComment(event: H3Event) {
   const auth = requirePermission(event, 'ART-05')
   const input = await readValidated(event, commentSchema)

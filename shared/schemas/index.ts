@@ -40,6 +40,7 @@ export const createContentSchema = z.object({
   topicId: z.number().int().positive(),
   subtopicId: z.number().int().positive().optional(),
   summary: z.string().trim().min(50).max(200),
+  body: z.string().trim().min(100).max(50_000),
   sources: z.array(z.url().refine((value) => value.startsWith('https://'), 'Sumber harus HTTPS')).max(20).default([])
 })
 

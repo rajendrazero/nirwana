@@ -40,6 +40,14 @@ export async function createContent(event: H3Event) {
       [auth.user.id]
     )
     await client.query('INSERT INTO content_topics(content_id, topic_id) VALUES($1,$2)', [content.rows[0].id, input.subtopicId || input.topicId])
+    await client.query(
+      `INSERT INTO content_revisions(content_id, revision_no, title, summary, body, state)
+       VALUES($1,1,$2,$3,$4,'draft')`,
+      [content.rows[0].id, input.title, input.summary, input.body]
+    )
+    for (const url of input.sources) {
+      await client.query('INSERT INTO content_sources(content_id, revision_no, url) VALUES($1,1,$2)', [content.rows[0].id, url])
+    }
     return success(event, { id: content.rows[0].id, status: 'draft' })
   })
 }
@@ -120,7 +128,10 @@ export async function reviewContent(event: H3Event) {
     const state = input.approved ? 'published' : 'rejected'
     await client.query('UPDATE content_revisions SET state = $3 WHERE content_id = $1 AND revision_no = $2', [id, input.revisionNo, state])
     await client.query(
-      'UPDATE contents SET status = $2, published_at = CASE WHEN $2 = \'published\' THEN now() ELSE published_at END WHERE id = $1',
+      `UPDATE contents
+       SET status = $2,
+           published_at = CASE WHEN $2 = 'published' THEN now() ELSE published_at END
+       WHERE id = $1`,
       [id, state]
     )
 
