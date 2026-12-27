@@ -86,7 +86,7 @@ Cadangan database dibuat dengan `pnpm db:backup-check`. Perintah ini mewajibkan 
 
 Uji pemulihan dengan `pnpm db:restore-check <backup.dump.enc>`. `BACKUP_DATABASE_URL` harus menunjuk sumber backup, sedangkan `RESTORE_DATABASE_URL` wajib menunjuk PostgreSQL lokal dan database khusus yang namanya berakhir `_restore_check`, berbeda dari sumber. Skrip memeriksa database kosong dan menolak target yang sudah memiliki tabel, fungsi, tipe, schema tambahan, atau extension selain bawaan; skrip tidak memakai opsi pembersihan objek. Gunakan database uji terpisah yang memang dibuat khusus untuk pemulihan. Dekripsi dan validasi autentikasi dilakukan sebelum `pg_restore`, dan pemulihan dibungkus satu transaksi.
 
-Jalankan `pnpm test:backup` untuk menguji enkripsi, deteksi perubahan cadangan, rotasi, pembatasan target, dan dump/restore PostgreSQL sungguhan pada database lokal sementara. Penerapan ulang daftar akun terhapus setelah restore dan pencatatan audit pemulihan masih merupakan prasyarat operasional sebelum peluncuran.
+Jalankan `pnpm test:backup` untuk menguji enkripsi, deteksi perubahan cadangan, rotasi, pembatasan target, audit hash-chain untuk backup/restore berhasil maupun gagal, dan dump/restore PostgreSQL sungguhan pada database lokal sementara. Audit backup dicatat pada database sumber; audit restore berhasil dicatat pada target yang dipulihkan, sedangkan kegagalannya dicatat pada sumber. Karena audit dan data operasional berada di database yang sama, ekspor audit independen serta penerapan ulang daftar akun terhapus setelah restore tetap prasyarat sebelum layanan produksi.
 
 Sebelum mengerjakan apa pun, gunakan skill nirwana di .claude/skills/nirwana/SKILL.md.
 

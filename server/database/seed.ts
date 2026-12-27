@@ -127,6 +127,7 @@ try {
       ('MODERATION_DISMISS','moderation'), ('MODERATION_TAKEDOWN','moderation'),
       ('ACCESS_DENIED','security'), ('PROFILE_UPDATE','account'), ('SETTING_CHANGE','system'),
       ('ADDRESS_UPDATE','security'), ('ADDRESS_WITHDRAW','security'),
+      ('SYSTEM_BACKUP','system'), ('SYSTEM_RESTORE','system'),
       ('CONTENT_CREATE','content'), ('CONTENT_SUBMIT','content'), ('CONTENT_REVIEW','content'),
       ('CHAPTER_CREATE','content'), ('CHAPTER_UPDATE','content'),
       ('CHAPTER_SUBMIT','content'), ('CHAPTER_REVIEW','content'),

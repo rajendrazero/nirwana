@@ -9,6 +9,10 @@ import {
   runPgTool,
   withPrivateTempDirectory
 } from './backup-security.mjs'
+import { writeBackupAudit } from './backup-audit.mjs'
+
+let auditDatabaseUrl
+let auditDatabaseName
 
 try {
   const env = await readEnvFile()
@@ -18,6 +22,9 @@ try {
     process.env.NUXT_BACKUP_ENCRYPTION_KEY || env.NUXT_BACKUP_ENCRYPTION_KEY
   )
   const databaseUrl = parseDatabaseUrl(databaseUrlValue, 'BACKUP_DATABASE_URL')
+  const databaseName = decodeURIComponent(databaseUrl.pathname.slice(1))
+  auditDatabaseUrl = databaseUrl.toString()
+  auditDatabaseName = databaseName
 
   const backupDirectory = resolve(process.env.BACKUP_DIRECTORY || 'backups')
   await fs.mkdir(backupDirectory, { recursive: true, mode: 0o700 })
@@ -41,9 +48,19 @@ try {
     const encryptedStats = await fs.stat(encryptedBackupPath)
     console.log(`Encrypted backup valid: ${encryptedBackupPath} (${encryptedStats.size} bytes)`)
   })
+  await writeBackupAudit(databaseUrl.toString(), 'SYSTEM_BACKUP', databaseName)
   const removedBackups = await rotateBackups(backupDirectory)
   console.log(`Expired backups removed: ${removedBackups}`)
 } catch (error) {
+  if (auditDatabaseUrl && auditDatabaseName) {
+    try {
+      await writeBackupAudit(auditDatabaseUrl, 'SYSTEM_BACKUP', auditDatabaseName, false)
+    } catch (auditError) {
+      console.error(
+        `Backup failure audit could not be recorded: ${auditError instanceof Error ? auditError.message : 'unknown error'}`
+      )
+    }
+  }
   console.error(error instanceof Error ? error.message : 'Backup failed')
   process.exitCode = 1
 }

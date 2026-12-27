@@ -9,8 +9,12 @@ import {
   runPgTool,
   withPrivateTempDirectory
 } from './backup-security.mjs'
+import { writeBackupAudit } from './backup-audit.mjs'
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1'])
+let failureAuditUrl
+let restoreTargetName
+let restoreCompleted = false
 
 function databaseIdentity(databaseUrl) {
   return [
@@ -91,6 +95,7 @@ try {
   const sourceValue = process.env.BACKUP_DATABASE_URL || env.BACKUP_DATABASE_URL
   if (!sourceValue) throw new Error('BACKUP_DATABASE_URL is required to verify the restore target')
   const sourceUrl = parseDatabaseUrl(sourceValue, 'BACKUP_DATABASE_URL')
+  failureAuditUrl = sourceUrl.toString()
   if (databaseIdentity(sourceUrl) === databaseIdentity(targetUrl)) {
     throw new Error('Restore target must be separate from BACKUP_DATABASE_URL')
   }
@@ -98,6 +103,7 @@ try {
   const encryptionKey = decodeBackupKey(
     process.env.NUXT_BACKUP_ENCRYPTION_KEY || env.NUXT_BACKUP_ENCRYPTION_KEY
   )
+  restoreTargetName = restoreDatabaseName
   await assertEmptyRestoreTarget(targetUrl)
   await withPrivateTempDirectory('nirwana-restore-', async (temporaryDirectory) => {
     const decryptedPath = resolve(temporaryDirectory, 'database.dump')
@@ -110,9 +116,22 @@ try {
       decryptedPath
     ], targetUrl, temporaryDirectory)
   })
+  restoreCompleted = true
+  await writeBackupAudit(targetUrl.toString(), 'SYSTEM_RESTORE', restoreDatabaseName)
 
   console.log(`Restore check succeeded in local isolated database ${restoreDatabaseName}`)
 } catch (error) {
+  if (restoreCompleted) {
+    console.error('Restore completed but its success audit entry could not be recorded')
+  } else if (failureAuditUrl && restoreTargetName) {
+    try {
+      await writeBackupAudit(failureAuditUrl, 'SYSTEM_RESTORE', restoreTargetName, false)
+    } catch (auditError) {
+      console.error(
+        `Restore failure audit could not be recorded: ${auditError instanceof Error ? auditError.message : 'unknown error'}`
+      )
+    }
+  }
   console.error(error instanceof Error ? error.message : 'Restore check failed')
   process.exitCode = 1
 }
