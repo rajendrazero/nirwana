@@ -15,6 +15,7 @@
     "db:create-admin": "NODE_OPTIONS=--dns-result-order=ipv4first node scripts/create-admin.mjs",
     "db:backup-check": "node scripts/backup-check.mjs",
     "db:restore-check": "node scripts/restore-check.mjs",
+    "db:tombstone-reconcile": "node scripts/reconcile-tombstones.mjs",
     "test:backup": "node --test test/backup-scripts.test.mjs",
     "test:stage6": "node --test test/stage6-smoke.test.mjs",
     "test:moderation": "npm run build && node --test test/moderation.integration.test.mjs",

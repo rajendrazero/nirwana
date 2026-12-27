@@ -10,11 +10,19 @@ import {
   withPrivateTempDirectory
 } from './backup-security.mjs'
 import { writeBackupAudit } from './backup-audit.mjs'
+import {
+  getDeletedActorTombstones,
+  replayDeletedActorTombstones,
+  syncDeletedActorTombstones,
+  withDeletedActorLedger
+} from '../server/utils/deleted-actor-ledger.mjs'
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1'])
 let failureAuditUrl
 let restoreTargetName
-let restoreCompleted = false
+let restoreDumpLoaded = false
+let restoreDataCompleted = false
+let restoreAuditWritten = false
 
 function databaseIdentity(databaseUrl) {
   return [
@@ -99,31 +107,66 @@ try {
   if (databaseIdentity(sourceUrl) === databaseIdentity(targetUrl)) {
     throw new Error('Restore target must be separate from BACKUP_DATABASE_URL')
   }
+  const tombstoneDatabaseUrl = process.env.NUXT_TOMBSTONE_DATABASE_URL || env.NUXT_TOMBSTONE_DATABASE_URL
+  if (!tombstoneDatabaseUrl) throw new Error('NUXT_TOMBSTONE_DATABASE_URL is required for tombstone replay')
 
   const encryptionKey = decodeBackupKey(
     process.env.NUXT_BACKUP_ENCRYPTION_KEY || env.NUXT_BACKUP_ENCRYPTION_KEY
   )
   restoreTargetName = restoreDatabaseName
-  await assertEmptyRestoreTarget(targetUrl)
-  await withPrivateTempDirectory('nirwana-restore-', async (temporaryDirectory) => {
-    const decryptedPath = resolve(temporaryDirectory, 'database.dump')
-    await decryptBackup(backupPath, decryptedPath, encryptionKey)
-    await runPgTool('pg_restore', [
-      '--no-owner',
-      '--no-acl',
-      '--exit-on-error',
-      '--single-transaction',
-      decryptedPath
-    ], targetUrl, temporaryDirectory)
+  let replayedActors = 0
+  const sourceClient = new pg.Client({
+    connectionString: sourceUrl.toString(),
+    connectionTimeoutMillis: 10_000
   })
-  restoreCompleted = true
-  await writeBackupAudit(targetUrl.toString(), 'SYSTEM_RESTORE', restoreDatabaseName)
-
-  console.log(`Restore check succeeded in local isolated database ${restoreDatabaseName}`)
+  await sourceClient.connect()
+  try {
+    await withDeletedActorLedger(tombstoneDatabaseUrl, async (ledgerClient) => {
+      await syncDeletedActorTombstones(sourceClient, ledgerClient)
+      const tombstones = await getDeletedActorTombstones(ledgerClient)
+      await assertEmptyRestoreTarget(targetUrl)
+      await withPrivateTempDirectory('nirwana-restore-', async (temporaryDirectory) => {
+        const decryptedPath = resolve(temporaryDirectory, 'database.dump')
+        await decryptBackup(backupPath, decryptedPath, encryptionKey)
+        await runPgTool('pg_restore', [
+          '--no-owner',
+          '--no-acl',
+          '--exit-on-error',
+          '--single-transaction',
+          decryptedPath
+        ], targetUrl, temporaryDirectory)
+      })
+      restoreDumpLoaded = true
+      const restoreClient = new pg.Client({
+        connectionString: targetUrl.toString(),
+        connectionTimeoutMillis: 10_000
+      })
+      await restoreClient.connect()
+      try {
+        replayedActors = await replayDeletedActorTombstones(restoreClient, tombstones)
+        restoreDataCompleted = true
+      } finally {
+        await restoreClient.end()
+      }
+      await writeBackupAudit(targetUrl.toString(), 'SYSTEM_RESTORE', restoreDatabaseName)
+      restoreAuditWritten = true
+    })
+  } finally {
+    await sourceClient.end()
+  }
+  console.log(
+    `Restore check succeeded in local isolated database ${restoreDatabaseName}; ` +
+    `${replayedActors} deleted account(s) replayed`
+  )
 } catch (error) {
-  if (restoreCompleted) {
-    console.error('Restore completed but its success audit entry could not be recorded')
-  } else if (failureAuditUrl && restoreTargetName) {
+  if (restoreDumpLoaded && !restoreDataCompleted) {
+    console.error('Database dump loaded, but tombstone replay did not complete; do not use this target')
+  } else if (restoreDataCompleted && !restoreAuditWritten) {
+    console.error('Restore data and tombstone replay completed, but its success audit entry is missing')
+  } else if (restoreAuditWritten) {
+    console.error('Restore data and audit completed, but final ledger lock cleanup failed')
+  }
+  if (!restoreAuditWritten && failureAuditUrl && restoreTargetName) {
     try {
       await writeBackupAudit(failureAuditUrl, 'SYSTEM_RESTORE', restoreTargetName, false)
     } catch (auditError) {

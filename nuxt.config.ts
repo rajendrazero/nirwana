@@ -46,6 +46,7 @@ export default defineNuxtConfig({
   },
   runtimeConfig: {
     databaseUrl: '',
+    tombstoneDatabaseUrl: '',
     dataKey: '',
     adminEmail: '',
     uploadsDirectory: '.data/uploads',

@@ -28,8 +28,11 @@ const base = new URL(baseUrl)
 assert.ok(['localhost', '127.0.0.1', '::1'].includes(base.hostname), 'Integration tests only run against a local PostgreSQL server')
 
 const databaseName = `nirwana_uploads_test_${process.pid}`
+const ledgerDatabaseName = `nirwana_uploads_ledger_${process.pid}`
 const databaseUrl = new URL(baseUrl)
 databaseUrl.pathname = `/${databaseName}`
+const ledgerDatabaseUrl = new URL(baseUrl)
+ledgerDatabaseUrl.pathname = `/${ledgerDatabaseName}`
 const sessionCookies = new Map()
 const userIds = new Map()
 const dataKey = randomBytes(32)
@@ -172,6 +175,7 @@ async function handleCloudinaryRequest(request, response) {
 test('secure uploads validate, scan, sanitize, authorize, and purge account files', async (t) => {
   const admin = new pg.Client({ connectionString: baseUrl, connectionTimeoutMillis: 5000 })
   let createdDatabase = false
+  let createdLedgerDatabase = false
 
   try {
     tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'nirwana-uploads-'))
@@ -204,9 +208,18 @@ process.exit(0)
     await admin.connect()
     const exists = await admin.query('SELECT 1 FROM pg_database WHERE datname=$1', [databaseName])
     assert.equal(exists.rowCount, 0, 'Refusing to reuse an existing integration database')
+    const ledgerExists = await admin.query('SELECT 1 FROM pg_database WHERE datname=$1', [ledgerDatabaseName])
+    assert.equal(ledgerExists.rowCount, 0, 'Refusing to reuse an existing tombstone ledger database')
     await admin.query(`CREATE DATABASE "${databaseName}"`)
     createdDatabase = true
+    await admin.query(`CREATE DATABASE "${ledgerDatabaseName}"`)
+    createdLedgerDatabase = true
     await admin.end()
+
+    const ledgerClient = new pg.Client({ connectionString: ledgerDatabaseUrl.toString() })
+    await ledgerClient.connect()
+    await ledgerClient.query(await fs.readFile(path.join(root, 'server/database/tombstone-ledger.sql'), 'utf8'))
+    await ledgerClient.end()
 
     run(path.join(root, 'node_modules/.bin/drizzle-kit'), ['migrate'], {
       NUXT_DATABASE_URL: databaseUrl.toString()
@@ -222,6 +235,11 @@ process.exit(0)
     await createUser('upload_viewer')
     const password = 'account-delete-password'
     await createUser('upload_delete_owner', await hashPassword(password))
+    const unavailableLedgerPassword = 'ledger-unavailable-password'
+    const unavailableLedgerUserId = await createUser(
+      'ledger_delete_owner',
+      await hashPassword(unavailableLedgerPassword)
+    )
 
     const port = await reservePort()
     origin = `http://127.0.0.1:${port}`
@@ -230,6 +248,7 @@ process.exit(0)
       env: {
         ...process.env,
         NUXT_DATABASE_URL: databaseUrl.toString(),
+        NUXT_TOMBSTONE_DATABASE_URL: ledgerDatabaseUrl.toString(),
         NUXT_DATA_KEY: dataKey.toString('base64'),
         NUXT_PUBLIC_SITE_URL: origin,
         NUXT_UPLOADS_DIRECTORY: uploadDirectory,
@@ -422,6 +441,7 @@ process.exit(0)
       assert.equal(deleteResponse.status, 200, `${await deleteResponse.clone().text()}\n${serverOutput}`)
       const deletionBody = await deleteResponse.json()
       assert.equal(deletionBody.data.deleted, true)
+      assert.equal(deletionBody.data.tombstoneLedgerPending, false)
       assert.equal(
         deletionBody.data.uploadsCleanupPending,
         false,
@@ -430,6 +450,49 @@ process.exit(0)
       assert.equal((await client.query('SELECT 1 FROM files WHERE id=$1', [accountImageBody.data.id])).rowCount, 0)
       assert.equal(cloudinaryAssets.has(cloudAssetPath), false, JSON.stringify(cloudinaryDeletionRequests))
       await assert.rejects(fs.stat(legacyDiskPath), { code: 'ENOENT' })
+      const localTombstone = await client.query(
+        `SELECT actor_ref FROM deleted_actors
+         WHERE actor_ref IN (
+           SELECT actor_ref FROM audit_entries WHERE action_code='ACCOUNT_DELETE'
+         )`
+      )
+      assert.equal(localTombstone.rowCount, 1)
+      const ledgerClient = new pg.Client({ connectionString: ledgerDatabaseUrl.toString() })
+      await ledgerClient.connect()
+      try {
+        const externalTombstone = await ledgerClient.query(
+          'SELECT state FROM deleted_actors WHERE actor_ref=$1',
+          [localTombstone.rows[0].actor_ref]
+        )
+        assert.deepEqual(externalTombstone.rows, [{ state: 'completed' }])
+      } finally {
+        await ledgerClient.end()
+      }
+
+      const unavailableLedger = new pg.Client({ connectionString: ledgerDatabaseUrl.toString() })
+      await unavailableLedger.connect()
+      await unavailableLedger.query('ALTER TABLE deleted_actors RENAME TO deleted_actors_offline')
+      try {
+        const rejectedDeletion = await fetch(`${origin}/api/me`, {
+          method: 'DELETE',
+          headers: {
+            cookie: sessionCookies.get('ledger_delete_owner'),
+            'content-type': 'application/json'
+          },
+          body: JSON.stringify({
+            password: unavailableLedgerPassword,
+            confirmation: 'HAPUS'
+          })
+        })
+        assert.equal(rejectedDeletion.status, 503, `${await rejectedDeletion.text()}\n${serverOutput}`)
+        assert.equal(
+          (await client.query('SELECT 1 FROM users WHERE id=$1', [unavailableLedgerUserId])).rowCount,
+          1
+        )
+      } finally {
+        await unavailableLedger.query('ALTER TABLE deleted_actors_offline RENAME TO deleted_actors')
+        await unavailableLedger.end()
+      }
     })
   } finally {
     if (server && server.exitCode === null) {
@@ -460,6 +523,19 @@ process.exit(0)
           [databaseName]
         )
         await cleanup.query(`DROP DATABASE "${databaseName}"`)
+      } finally {
+        await cleanup.end().catch(() => {})
+      }
+    }
+    if (createdLedgerDatabase) {
+      const cleanup = new pg.Client({ connectionString: baseUrl, connectionTimeoutMillis: 5000 })
+      try {
+        await cleanup.connect()
+        await cleanup.query(
+          'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1 AND pid<>pg_backend_pid()',
+          [ledgerDatabaseName]
+        )
+        await cleanup.query(`DROP DATABASE "${ledgerDatabaseName}"`)
       } finally {
         await cleanup.end().catch(() => {})
       }
