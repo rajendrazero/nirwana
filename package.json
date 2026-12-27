@@ -27,6 +27,7 @@
     "@nuxtjs/seo": "6.2.1",
     "@vite-pwa/nuxt": "2.0.5",
     "busboy": "^1.6.0",
+    "cloudinary": "^2.12.1",
     "drizzle-orm": "^0.45.4",
     "nodemailer": "^7.0.13",
     "nuxt": "^4.7.1",

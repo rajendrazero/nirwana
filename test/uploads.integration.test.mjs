@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'
+import http from 'node:http'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
@@ -34,7 +35,11 @@ const userIds = new Map()
 const dataKey = randomBytes(32)
 let client
 let server
+let cloudinaryServer
 let origin
+let cloudinaryOrigin
+const cloudinaryAssets = new Map()
+const cloudinaryDeletionRequests = []
 let scannerFailureMarker
 let tempRoot
 let serverOutput = ''
@@ -99,6 +104,71 @@ async function requestUpload(username, buffer, filename = 'upload.bin') {
   })
 }
 
+async function handleCloudinaryRequest(request, response) {
+  const chunks = []
+  for await (const chunk of request) chunks.push(chunk)
+  const body = Buffer.concat(chunks)
+  const url = new URL(request.url, cloudinaryOrigin)
+  const segments = url.pathname.split('/')
+  const resourceType = segments[3]
+  const action = segments[4]
+  const respond = (status, data, contentType = 'application/json') => {
+    response.writeHead(status, { 'content-type': contentType })
+    response.end(data)
+  }
+
+  if (action === 'upload' && request.method === 'POST') {
+    const publicId = body.toString('latin1').match(/name="public_id"\r\n\r\n([^\r\n]+)/)?.[1]
+    const boundary = request.headers['content-type']?.match(/boundary=([^;]+)/)?.[1]
+    const fileMarker = body.indexOf(Buffer.from('name="file"'))
+    const contentStart = body.indexOf(Buffer.from('\r\n\r\n'), fileMarker) + 4
+    const contentEnd = boundary ? body.indexOf(Buffer.from(`\r\n--${boundary}`), contentStart) : -1
+    if (!publicId || !boundary || fileMarker < 0 || contentStart < 4 || contentEnd < 0) {
+      respond(400, JSON.stringify({ error: { message: 'Invalid mock upload request' } }))
+      return
+    }
+    const file = body.subarray(contentStart, contentEnd)
+    if (file.includes(Buffer.from('CLOUDINARY_FAIL'))) {
+      respond(500, JSON.stringify({ error: { message: 'Mock provider failure' } }))
+      return
+    }
+    cloudinaryAssets.set(`${resourceType}/${publicId}`, file)
+    respond(200, JSON.stringify({ public_id: publicId, resource_type: resourceType, version: 1 }))
+    return
+  }
+
+  if (action === 'download' && request.method === 'GET') {
+    const publicId = url.searchParams.get('public_id')
+    const asset = publicId && cloudinaryAssets.get(`${resourceType}/${publicId}`)
+    if (
+      url.searchParams.get('type') !== 'authenticated' ||
+      !url.searchParams.get('signature') ||
+      !url.searchParams.get('expires_at') ||
+      !asset
+    ) {
+      respond(404, JSON.stringify({ error: { message: 'Asset unavailable' } }))
+      return
+    }
+    respond(200, asset, 'application/octet-stream')
+    return
+  }
+
+  if (action === 'destroy' && request.method === 'POST') {
+    const publicId = body.toString('latin1').match(/name="public_id"\r\n\r\n([^\r\n]+)/)?.[1]
+    if (!publicId) {
+      respond(400, JSON.stringify({ error: { message: 'Missing public ID' } }))
+      return
+    }
+    const key = `${resourceType}/${publicId}`
+    const result = cloudinaryAssets.delete(key) ? 'ok' : 'not found'
+    cloudinaryDeletionRequests.push({ key, result })
+    respond(200, JSON.stringify({ result }))
+    return
+  }
+
+  respond(404, JSON.stringify({ error: { message: 'Unknown mock endpoint' } }))
+}
+
 test('secure uploads validate, scan, sanitize, authorize, and purge account files', async (t) => {
   const admin = new pg.Client({ connectionString: baseUrl, connectionTimeoutMillis: 5000 })
   let createdDatabase = false
@@ -116,6 +186,20 @@ if (fs.readFileSync(file).includes(Buffer.from('EICAR'))) process.exit(1)
 process.exit(0)
 `)
     await fs.chmod(scannerPath, 0o700)
+
+    cloudinaryServer = http.createServer((request, response) => {
+      handleCloudinaryRequest(request, response).catch(() => {
+        response.writeHead(500, { 'content-type': 'application/json' })
+        response.end(JSON.stringify({ error: { message: 'Mock provider failure' } }))
+      })
+    })
+    await new Promise((resolve, reject) => {
+      cloudinaryServer.once('error', reject)
+      cloudinaryServer.listen(0, '127.0.0.1', resolve)
+    })
+    const cloudinaryAddress = cloudinaryServer.address()
+    assert.ok(cloudinaryAddress && typeof cloudinaryAddress !== 'string')
+    cloudinaryOrigin = `http://127.0.0.1:${cloudinaryAddress.port}`
 
     await admin.connect()
     const exists = await admin.query('SELECT 1 FROM pg_database WHERE datname=$1', [databaseName])
@@ -150,6 +234,10 @@ process.exit(0)
         NUXT_PUBLIC_SITE_URL: origin,
         NUXT_UPLOADS_DIRECTORY: uploadDirectory,
         NUXT_CLAMSCAN_PATH: scannerPath,
+        NUXT_CLOUDINARY_CLOUD_NAME: 'nirwana-test',
+        NUXT_CLOUDINARY_API_KEY: 'test-key',
+        NUXT_CLOUDINARY_API_SECRET: 'test-secret',
+        CLOUDINARY_URL: `cloudinary://test-key:test-secret@nirwana-test?upload_prefix=${encodeURIComponent(cloudinaryOrigin)}`,
         TEST_SCANNER_FAILURE_MARKER: scannerFailureMarker,
         HOST: '127.0.0.1',
         NITRO_HOST: '127.0.0.1',
@@ -218,14 +306,27 @@ process.exit(0)
       const cleanPdfResponse = await requestUpload('upload_owner', cleanPdf, 'misleading.jpg')
       assert.equal(cleanPdfResponse.status, 200, `${await cleanPdfResponse.clone().text()}\n${serverOutput}`)
       const cleanPdfBody = await cleanPdfResponse.json()
-      const cleanPdfRow = await client.query('SELECT mime FROM files WHERE id=$1', [cleanPdfBody.data.id])
+      const cleanPdfRow = await client.query('SELECT mime,storage_provider,path FROM files WHERE id=$1', [cleanPdfBody.data.id])
       assert.equal(cleanPdfRow.rows[0].mime, 'application/pdf')
+      assert.equal(cleanPdfRow.rows[0].storage_provider, 'cloudinary')
+      assert.match(cleanPdfRow.rows[0].path, /^nirwana\/[0-9a-f-]{36}\.pdf$/)
       const servedPdf = await fetch(`${origin}${cleanPdfBody.data.path}`, {
         headers: { cookie: sessionCookies.get('upload_owner') }
       })
       assert.equal(servedPdf.status, 200)
       assert.equal(servedPdf.headers.get('content-disposition'), 'attachment')
       assert.deepEqual(Buffer.from(await servedPdf.arrayBuffer()), cleanPdf)
+
+      const failedCloudUpload = await requestUpload(
+        'upload_owner',
+        Buffer.from('%PDF-1.7\nCLOUDINARY_FAIL\n%%EOF'),
+        'provider-failure.pdf'
+      )
+      assert.equal(failedCloudUpload.status, 503)
+      assert.equal(
+        (await client.query('SELECT 1 FROM files WHERE mime=$1', ['application/pdf'])).rowCount,
+        1
+      )
     })
 
     let uploadedFileId
@@ -242,15 +343,15 @@ process.exit(0)
 
       const response = await requestUpload('upload_owner', imageWithExif, 'untrusted-name.txt')
       assert.equal(response.status, 200, `${await response.clone().text()}\n${serverOutput}`)
-      assert.equal((await fs.stat(uploadDirectory)).mode & 0o777, 0o700)
       const responseBody = await response.json()
       uploadedFileId = responseBody.data.id
       uploadedPath = responseBody.data.path
       assert.match(uploadedFileId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
 
-      const row = await client.query('SELECT path,mime,size_bytes FROM files WHERE id=$1', [uploadedFileId])
+      const row = await client.query('SELECT path,storage_provider,mime,size_bytes FROM files WHERE id=$1', [uploadedFileId])
       assert.equal(row.rows[0].mime, 'image/jpeg')
-      assert.equal(path.basename(row.rows[0].path), row.rows[0].path)
+      assert.equal(row.rows[0].storage_provider, 'cloudinary')
+      assert.match(row.rows[0].path, /^nirwana\/[0-9a-f-]{36}$/)
       assert.ok(Number(row.rows[0].size_bytes) > 0)
 
       const ownerResponse = await fetch(`${origin}${uploadedPath}`, {
@@ -295,8 +396,20 @@ process.exit(0)
       assert.equal(accountImage.status, 200, `${await accountImage.clone().text()}\n${serverOutput}`)
       const accountImageBody = await accountImage.json()
       const accountFile = await client.query('SELECT path FROM files WHERE id=$1', [accountImageBody.data.id])
-      const diskPath = path.join(uploadDirectory, accountFile.rows[0].path)
-      assert.equal((await fs.stat(diskPath)).isFile(), true)
+      const cloudAssetPath = `image/${accountFile.rows[0].path}`
+      assert.equal(cloudinaryAssets.has(cloudAssetPath), true)
+
+      const legacyUploadDirectory = path.join(uploadDirectory)
+      await fs.mkdir(legacyUploadDirectory, { recursive: true, mode: 0o700 })
+      const legacyFileId = randomUUID()
+      const legacyFilePath = `${legacyFileId}.png`
+      const legacyDiskPath = path.join(legacyUploadDirectory, legacyFilePath)
+      await fs.writeFile(legacyDiskPath, Buffer.from('old local upload'))
+      await client.query(
+        `INSERT INTO files(id,owner_id,path,mime,size_bytes)
+         VALUES($1,$2,$3,'image/png',16)`,
+        [legacyFileId, userIds.get('upload_delete_owner'), legacyFilePath]
+      )
 
       const deleteResponse = await fetch(`${origin}/api/me`, {
         method: 'DELETE',
@@ -309,9 +422,14 @@ process.exit(0)
       assert.equal(deleteResponse.status, 200, `${await deleteResponse.clone().text()}\n${serverOutput}`)
       const deletionBody = await deleteResponse.json()
       assert.equal(deletionBody.data.deleted, true)
-      assert.equal(deletionBody.data.uploadsCleanupPending, false)
+      assert.equal(
+        deletionBody.data.uploadsCleanupPending,
+        false,
+        `${JSON.stringify(cloudinaryDeletionRequests)}\n${serverOutput}`
+      )
       assert.equal((await client.query('SELECT 1 FROM files WHERE id=$1', [accountImageBody.data.id])).rowCount, 0)
-      await assert.rejects(fs.stat(diskPath), { code: 'ENOENT' })
+      assert.equal(cloudinaryAssets.has(cloudAssetPath), false, JSON.stringify(cloudinaryDeletionRequests))
+      await assert.rejects(fs.stat(legacyDiskPath), { code: 'ENOENT' })
     })
   } finally {
     if (server && server.exitCode === null) {
@@ -328,6 +446,11 @@ process.exit(0)
       }
     }
     if (client) await client.end().catch(() => {})
+    if (cloudinaryServer?.listening) {
+      await new Promise((resolve, reject) => {
+        cloudinaryServer.close((error) => error ? reject(error) : resolve())
+      })
+    }
     if (createdDatabase) {
       const cleanup = new pg.Client({ connectionString: baseUrl, connectionTimeoutMillis: 5000 })
       try {

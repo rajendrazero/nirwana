@@ -120,6 +120,13 @@
       "when": 1798339544069,
       "tag": "0016_secure_uploads",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798340956853,
+      "tag": "0017_cloudinary_upload_storage",
+      "breakpoints": true
     }
   ]
 }

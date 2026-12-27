@@ -74,7 +74,9 @@ bun run preview
 
 ## Unggahan aman
 
-Endpoint unggahan memerlukan sesi masuk dan menyimpan berkas di direktori privat, bukan di `public/`. Konfigurasikan `NUXT_UPLOADS_DIRECTORY` ke penyimpanan persisten yang dapat ditulis oleh proses aplikasi. Untuk beberapa instans, semua instans harus menggunakan penyimpanan bersama yang sama.
+Endpoint unggahan memerlukan sesi masuk dan menyimpan gambar serta PDF baru di Cloudinary dengan delivery `authenticated`. Isi `NUXT_CLOUDINARY_CLOUD_NAME`, `NUXT_CLOUDINARY_API_KEY`, dan `NUXT_CLOUDINARY_API_SECRET` pada lingkungan server; rahasia tidak boleh diletakkan di `runtimeConfig.public` atau dikirim ke klien. Tanpa konfigurasi Cloudinary, unggahan baru gagal tertutup dan tidak dialihkan ke penyimpanan lokal. Unduhan tetap melewati endpoint NIRWANA yang memeriksa pemilik atau status terbit sebelum mengambil berkas dari Cloudinary.
+
+Unggahan lama yang provider-nya `local` tetap dapat dibaca dan dihapus. Atur `NUXT_UPLOADS_DIRECTORY` ke direktori privat persisten yang berisi berkas-berkas lama sampai semuanya dimigrasikan atau dihapus. Unggahan baru hanya memakai direktori sementara privat lokal untuk pemindaian; tidak perlu berbagi direktori sementara antarinstans.
 
 Unggahan ditolak jika ClamAV `clamscan` tidak tersedia atau pemindai gagal. Pasang ClamAV dan perbarui basis data virus secara rutin pada host, atau atur `NUXT_CLAMSCAN_PATH` ke executable `clamscan` yang dipercaya. Tidak ada fallback yang melewati pemindaian. Gambar JPG, PNG, dan WebP dibatasi 5 MB dan ditulis ulang untuk membuang metadata; PDF dibatasi 10 MB.
 

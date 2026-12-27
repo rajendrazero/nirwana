@@ -1,0 +1,2 @@
+ALTER TABLE "files" ADD COLUMN "storage_provider" varchar(20) DEFAULT 'local' NOT NULL;--> statement-breakpoint
+ALTER TABLE "upload_deletions" ADD COLUMN "storage_provider" varchar(20) DEFAULT 'local' NOT NULL;

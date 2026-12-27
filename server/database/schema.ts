@@ -227,6 +227,7 @@ export const files = pgTable('files', {
 id: uuid('id').defaultRandom().primaryKey(),
 ownerId: bigint('owner_id', { mode: 'number' }).notNull().references(() => users.id, { onDelete: 'cascade' }),
 path: text('path').notNull().unique(),
+storageProvider: varchar('storage_provider', { length: 20 }).notNull().default('local'),
 mime: varchar('mime', { length: 100 }).notNull(),
 sizeBytes: bigint('size_bytes', { mode: 'number' }).notNull(),
 createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
@@ -252,6 +253,7 @@ fileId: uuid('file_id').notNull().unique().references(() => files.id, { onDelete
 export const uploadDeletions = pgTable('upload_deletions', {
 id: uuid('id').defaultRandom().primaryKey(),
 path: text('path').notNull().unique(),
+storageProvider: varchar('storage_provider', { length: 20 }).notNull().default('local'),
 createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 }, (table) => [
 index('upload_deletions_created_idx').on(table.createdAt)

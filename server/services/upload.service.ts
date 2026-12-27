@@ -1,10 +1,14 @@
 import { createReadStream, createWriteStream } from 'node:fs'
-import { chmod, mkdir, mkdtemp, open, rename, rm, stat } from 'node:fs/promises'
+import { chmod, mkdtemp, open, rename, rm, stat } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { tmpdir } from 'node:os'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { Readable } from 'node:stream'
+import type { ReadableStream as NodeReadableStream } from 'node:stream/web'
 import { finished } from 'node:stream/promises'
 import Busboy from 'busboy'
+import { v2 as cloudinary } from 'cloudinary'
 import sharp from 'sharp'
 import type { PoolClient } from 'pg'
 import type { H3Event } from 'h3'
@@ -13,11 +17,13 @@ import { MAX_IMAGE_UPLOAD_BYTES, MAX_PDF_UPLOAD_BYTES, uploadFileSchema } from '
 const MAX_MULTIPART_OVERHEAD = 64 * 1024
 const MAX_IMAGE_PIXELS = 40_000_000
 const SCANNER_TIMEOUT_MS = 30_000
+const CLOUDINARY_TIMEOUT_MS = 30_000
 type UploadMime = 'image/jpeg' | 'image/png' | 'image/webp' | 'application/pdf'
+type StorageProvider = 'local' | 'cloudinary'
 const IMAGE_TYPES = new Map([
-  ['image/jpeg', { extension: 'jpg', limit: MAX_IMAGE_UPLOAD_BYTES }],
-  ['image/png', { extension: 'png', limit: MAX_IMAGE_UPLOAD_BYTES }],
-  ['image/webp', { extension: 'webp', limit: MAX_IMAGE_UPLOAD_BYTES }]
+  ['image/jpeg', { limit: MAX_IMAGE_UPLOAD_BYTES }],
+  ['image/png', { limit: MAX_IMAGE_UPLOAD_BYTES }],
+  ['image/webp', { limit: MAX_IMAGE_UPLOAD_BYTES }]
 ])
 
 async function detectUploadMime(filePath: string): Promise<UploadMime | undefined> {
@@ -46,6 +52,7 @@ async function detectUploadMime(filePath: string): Promise<UploadMime | undefine
 interface StagedUpload {
   id: string
   path: string
+  storageProvider: StorageProvider
   mime: string
   sizeBytes: number
 }
@@ -67,6 +74,10 @@ function uploadDirectory(event?: H3Event) {
   return root
 }
 
+function stageDirectory() {
+  return mkdtemp(join(tmpdir(), 'nirwana-uploads-'))
+}
+
 function storedFilePath(root: string, storedPath: string) {
   if (!/^[0-9a-f-]{36}\.(?:jpg|png|webp|pdf)$/.test(storedPath)) {
     throw new Error('Invalid stored upload path')
@@ -77,6 +88,80 @@ function storedFilePath(root: string, storedPath: string) {
     throw new Error('Stored upload path escapes its storage directory')
   }
   return absolutePath
+}
+
+function cloudinaryConfig(event?: H3Event) {
+  const config = useRuntimeConfig(event)
+  if (
+    typeof config.cloudinaryCloudName !== 'string' || !config.cloudinaryCloudName ||
+    typeof config.cloudinaryApiKey !== 'string' || !config.cloudinaryApiKey ||
+    typeof config.cloudinaryApiSecret !== 'string' || !config.cloudinaryApiSecret
+  ) {
+    console.error('Cloudinary storage is not configured')
+    throw createError({ statusCode: 503, statusMessage: 'SERVICE_UNAVAILABLE' })
+  }
+  cloudinary.config({
+    cloud_name: config.cloudinaryCloudName,
+    api_key: config.cloudinaryApiKey,
+    api_secret: config.cloudinaryApiSecret,
+    secure: true,
+    timeout: CLOUDINARY_TIMEOUT_MS
+  })
+  return cloudinary
+}
+
+function cloudinaryAsset(path: string) {
+  const match = path.match(/^nirwana\/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(\.pdf)?$/i)
+  if (!match) throw new Error('Invalid Cloudinary asset identifier')
+  const isPdf = match[2] !== undefined
+  return {
+    publicId: path,
+    resourceType: isPdf ? 'raw' as const : 'image' as const,
+    isPdf
+  }
+}
+
+async function uploadToCloudinary(event: H3Event, filePath: string, publicId: string, mime: UploadMime) {
+  const sdk = cloudinaryConfig(event)
+  const isPdf = mime === 'application/pdf'
+  try {
+    const result = await sdk.uploader.upload(filePath, {
+      public_id: publicId,
+      resource_type: isPdf ? 'raw' : 'image',
+      type: 'authenticated',
+      overwrite: false,
+      use_filename: false,
+      unique_filename: false,
+      headers: 'X-Robots-Tag: noindex',
+      timeout: CLOUDINARY_TIMEOUT_MS
+    })
+    if (result.public_id !== publicId) throw new Error('Unexpected Cloudinary asset identifier')
+    return publicId
+  } catch (error) {
+    console.error('Cloudinary upload failed', {
+      error: error instanceof Error ? error.name : 'UnknownError'
+    })
+    throw createError({ statusCode: 503, statusMessage: 'SERVICE_UNAVAILABLE' })
+  }
+}
+
+async function deleteCloudinaryAsset(event: H3Event | undefined, path: string) {
+  const sdk = cloudinaryConfig(event)
+  const asset = cloudinaryAsset(path)
+  try {
+    const result = await sdk.uploader.destroy(asset.publicId, {
+      resource_type: asset.resourceType,
+      type: 'authenticated'
+    })
+    if (!['ok', 'not found'].includes(result.result)) {
+      throw new Error('Cloudinary did not confirm asset deletion')
+    }
+  } catch (error) {
+    console.error('Cloudinary asset deletion failed', {
+      error: error instanceof Error ? error.name : 'UnknownError'
+    })
+    throw createError({ statusCode: 503, statusMessage: 'SERVICE_UNAVAILABLE' })
+  }
 }
 
 async function receiveMultipartFile(event: H3Event, destination: string) {
@@ -225,13 +310,11 @@ async function sanitizeImage(source: string, destination: string, mime: string) 
 }
 
 export async function uploadFile(event: H3Event, ownerId: number): Promise<StagedUpload> {
-  const root = uploadDirectory(event)
-  await mkdir(root, { recursive: true, mode: 0o700 })
-  await chmod(root, 0o700)
-  const stagingDirectory = await mkdtemp(join(root, '.staging-'))
+  const stagingDirectory = await stageDirectory()
+  await chmod(stagingDirectory, 0o700)
   const rawPath = join(stagingDirectory, 'raw')
   const cleanPath = join(stagingDirectory, 'clean')
-  let finalPath: string | undefined
+  let uploadedPath: string | undefined
 
   try {
     const originalSize = await receiveMultipartFile(event, rawPath)
@@ -257,28 +340,37 @@ export async function uploadFile(event: H3Event, ownerId: number): Promise<Stage
     }
 
     const id = randomUUID()
-    const storedPath = `${id}.${imageType?.extension ?? 'pdf'}`
-    finalPath = storedFilePath(root, storedPath)
-    await rename(cleanPath, finalPath)
-    await rm(stagingDirectory, { recursive: true })
-
-    const sizeBytes = (await stat(finalPath)).size
+    const sizeBytes = (await stat(cleanPath)).size
+    cloudinaryConfig(event)
+    uploadedPath = `nirwana/${id}${mime === 'application/pdf' ? '.pdf' : ''}`
+    await uploadToCloudinary(event, cleanPath, uploadedPath, mime)
     await withTransaction((client) => client.query(
-      `INSERT INTO files(id,owner_id,path,mime,size_bytes)
-       VALUES($1,$2,$3,$4,$5)`,
-      [id, ownerId, storedPath, mime, sizeBytes]
+      `INSERT INTO files(id,owner_id,path,storage_provider,mime,size_bytes)
+       VALUES($1,$2,$3,'cloudinary',$4,$5)`,
+      [id, ownerId, uploadedPath, mime, sizeBytes]
     ))
 
-    return { id, path: `/api/uploads/${id}`, mime, sizeBytes }
+    return { id, path: `/api/uploads/${id}`, storageProvider: 'cloudinary', mime, sizeBytes }
   } catch (error) {
-    if (finalPath) {
+    if (uploadedPath) {
       try {
-        await rm(finalPath, { force: true })
+        await deleteCloudinaryAsset(event, uploadedPath)
       } catch (cleanupError) {
-        console.error('Unable to remove a failed upload from private storage', {
-          error: cleanupError instanceof Error ? cleanupError.message : 'UnknownError'
+        console.error('Unable to clean up a failed Cloudinary upload', {
+          error: cleanupError instanceof Error ? cleanupError.name : 'UnknownError'
         })
-        throw createError({ statusCode: 503, statusMessage: 'SERVICE_UNAVAILABLE' })
+        try {
+          await useDatabase().query(
+            `INSERT INTO upload_deletions(path,storage_provider)
+             VALUES($1,'cloudinary')
+             ON CONFLICT (path) DO NOTHING`,
+            [uploadedPath]
+          )
+        } catch (queueError) {
+          console.error('Unable to queue a failed Cloudinary upload for cleanup', {
+            error: queueError instanceof Error ? queueError.name : 'UnknownError'
+          })
+        }
       }
     }
     const statusCode = (error as { statusCode?: number }).statusCode
@@ -297,7 +389,7 @@ export async function uploadFile(event: H3Event, ownerId: number): Promise<Stage
 
 export async function getUploadForRequest(event: H3Event, id: string, userId: number): Promise<UploadRecord | undefined> {
   const result = await useDatabase().query(
-    `SELECT f.id,f.owner_id AS "ownerId",f.path,f.mime,f.size_bytes AS "sizeBytes",
+    `SELECT f.id,f.owner_id AS "ownerId",f.path,f.storage_provider AS "storageProvider",f.mime,f.size_bytes AS "sizeBytes",
             (f.owner_id=$2 OR EXISTS (
               SELECT 1
               FROM content_files cf
@@ -319,8 +411,8 @@ export function getStoredUploadPath(event: H3Event, storedPath: string) {
 
 export async function queueOwnedUploadDeletion(client: PoolClient, userId: number) {
   await client.query(
-    `INSERT INTO upload_deletions(path)
-     SELECT path FROM files WHERE owner_id=$1
+    `INSERT INTO upload_deletions(path,storage_provider)
+     SELECT path,storage_provider FROM files WHERE owner_id=$1
      ON CONFLICT (path) DO NOTHING`,
     [userId]
   )
@@ -330,25 +422,69 @@ export async function purgePendingUploadDeletions(event?: H3Event) {
   const root = uploadDirectory(event)
   return withTransaction(async (client) => {
     const pending = await client.query(
-      `SELECT id,path FROM upload_deletions
+      `SELECT id,path,storage_provider AS "storageProvider" FROM upload_deletions
        ORDER BY created_at
        FOR UPDATE SKIP LOCKED
        LIMIT 50`
     )
-    for (const deletion of pending.rows as Array<{ id: string; path: string }>) {
-      const filePath = storedFilePath(root, deletion.path)
-      await rm(filePath, { force: true })
-      await client.query('DELETE FROM upload_deletions WHERE id=$1', [deletion.id])
+    const deletions = pending.rows as Array<{ id: string; path: string; storageProvider: StorageProvider }>
+    for (let offset = 0; offset < deletions.length; offset += 10) {
+      await Promise.all(deletions.slice(offset, offset + 10).map(async (deletion) => {
+        if (deletion.storageProvider === 'cloudinary') {
+          await deleteCloudinaryAsset(event, deletion.path)
+        } else if (deletion.storageProvider === 'local') {
+          await rm(storedFilePath(root, deletion.path), { force: true })
+        } else {
+          throw new Error('Invalid upload storage provider in deletion queue')
+        }
+        await client.query('DELETE FROM upload_deletions WHERE id=$1', [deletion.id])
+      }))
     }
-    return { removed: pending.rowCount ?? 0 }
+    return { removed: deletions.length }
   })
 }
 
 export async function serveUpload(event: H3Event, record: UploadRecord) {
-  const filePath = getStoredUploadPath(event, record.path)
   setHeader(event, 'Content-Type', record.mime)
   setHeader(event, 'X-Content-Type-Options', 'nosniff')
   setHeader(event, 'Cache-Control', 'private, no-store')
   setHeader(event, 'Content-Disposition', record.mime === 'application/pdf' ? 'attachment' : 'inline')
-  return sendStream(event, createReadStream(filePath))
+  if (record.storageProvider === 'local') {
+    const filePath = getStoredUploadPath(event, record.path)
+    return sendStream(event, createReadStream(filePath))
+  }
+  if (record.storageProvider !== 'cloudinary') throw new Error('Invalid upload storage provider')
+
+  const sdk = cloudinaryConfig(event)
+  const asset = cloudinaryAsset(record.path)
+  if (asset.isPdf !== (record.mime === 'application/pdf')) {
+    throw new Error('Cloudinary asset MIME type does not match its stored identifier')
+  }
+  const imageFormat = {
+    'image/jpeg': 'jpg',
+    'image/png': 'png',
+    'image/webp': 'webp'
+  }[record.mime]
+  const format = asset.isPdf ? 'pdf' : imageFormat
+  if (!format) throw new Error('Unsupported Cloudinary upload MIME type')
+  const downloadUrl = sdk.utils.private_download_url(asset.publicId, format, {
+    resource_type: asset.resourceType,
+    type: 'authenticated',
+    expires_at: Math.floor(Date.now() / 1000) + 60,
+    attachment: record.mime === 'application/pdf'
+  })
+  let response: Response
+  try {
+    response = await fetch(downloadUrl, { signal: AbortSignal.timeout(CLOUDINARY_TIMEOUT_MS) })
+  } catch (error) {
+    console.error('Cloudinary asset download failed', {
+      error: error instanceof Error ? error.name : 'UnknownError'
+    })
+    throw createError({ statusCode: 503, statusMessage: 'SERVICE_UNAVAILABLE' })
+  }
+  if (!response.ok || !response.body) {
+    console.error('Cloudinary asset download failed', { status: response.status })
+    throw createError({ statusCode: 503, statusMessage: 'SERVICE_UNAVAILABLE' })
+  }
+  return sendStream(event, Readable.fromWeb(response.body as NodeReadableStream<Uint8Array>))
 }
