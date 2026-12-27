@@ -1,0 +1,2 @@
+CREATE INDEX "content_revisions_published_search_idx" ON "content_revisions" USING gin (to_tsvector('simple', "title" || ' ' || "summary")) WHERE "content_revisions"."state" = 'published';--> statement-breakpoint
+CREATE INDEX "content_topics_topic_content_idx" ON "content_topics" USING btree ("topic_id","content_id");

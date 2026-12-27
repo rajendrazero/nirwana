@@ -193,7 +193,8 @@ export const contentTopics = pgTable('content_topics', {
   contentId: bigint('content_id', { mode: 'number' }).notNull().references(() => contents.id, { onDelete: 'cascade' }),
   topicId: bigint('topic_id', { mode: 'number' }).notNull().references(() => topics.id, { onDelete: 'restrict' })
 }, (table) => [
-  primaryKey({ columns: [table.contentId, table.topicId] })
+  primaryKey({ columns: [table.contentId, table.topicId] }),
+  index('content_topics_topic_content_idx').on(table.topicId, table.contentId)
 ])
 
 export const contentDrafts = pgTable('content_drafts', {
@@ -216,7 +217,10 @@ export const contentRevisions = pgTable('content_revisions', {
   state: varchar('state', { length: 30 }).notNull(),
   submittedAt: timestamp('submitted_at', { withTimezone: true }).notNull().defaultNow()
 }, (table) => [
-  primaryKey({ columns: [table.contentId, table.revisionNo] })
+  primaryKey({ columns: [table.contentId, table.revisionNo] }),
+  index('content_revisions_published_search_idx')
+    .using('gin', sql`to_tsvector('simple', ${table.title} || ' ' || ${table.summary})`)
+    .where(sql`${table.state} = 'published'`)
 ])
 
 export const contentRevisionMetadata = pgTable('content_revision_metadata', {

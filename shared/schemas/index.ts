@@ -159,6 +159,14 @@ export const topicListQuerySchema = z.object({
   kind: z.enum(['article', 'discussion']).default('article')
 })
 
+export const searchQuerySchema = z.object({
+  q: z.string().trim().min(2).max(100),
+  kind: z.enum(['article', 'literary', 'discussion', 'poll', 'event', 'collaboration', 'report']).optional(),
+  topicId: z.coerce.number().int().positive().optional(),
+  sort: z.enum(['relevance', 'recent']).default('relevance'),
+  page: z.coerce.number().int().min(1).max(100_000).default(1)
+})
+
 export const createContentSchema = z.object({
   title: z.string().trim().min(5).max(150),
   topicId: z.number().int().positive(),

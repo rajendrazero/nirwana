@@ -41,6 +41,7 @@ let noTotpUserId
 let articleId
 let commentArticleId
 let commentId
+let requestCount = 0
 const dataKey = randomBytes(32)
 const totpSecrets = new Map()
 
@@ -138,11 +139,13 @@ async function createPublishedContent(owner, kind, title) {
   return id
 }
 
-async function request(pathname, { method = 'GET', user, body } = {}) {
+async function request(pathname, { method = 'GET', user, body, ip } = {}) {
+  requestCount += 1
   const response = await fetch(`${baseOrigin}${pathname}`, {
     method,
     headers: {
       ...(user ? { cookie: cookie[user] } : {}),
+      'x-forwarded-for': ip || `198.51.${Math.floor(requestCount / 250) + 1}.${(requestCount % 250) + 1}`,
       ...(body ? { 'content-type': 'application/json' } : {})
     },
     ...(body ? { body: JSON.stringify(body) } : {})
@@ -1504,6 +1507,130 @@ test('moderation reports, authorization, takedowns, audit, and comments work end
       assert.equal(deletedStats.status, 404)
     })
 
+    await t.test('search filters published content by topic, type, relevance, and recency', async () => {
+      const topic = await client.query(
+        `INSERT INTO topics(name_id,name_en) VALUES('Search Topic Alpha','Search Topic Alpha') RETURNING id`
+      )
+      const otherTopic = await client.query(
+        `INSERT INTO topics(name_id,name_en) VALUES('Search Topic Beta','Search Topic Beta') RETURNING id`
+      )
+      await client.query(
+        `INSERT INTO topic_scopes(topic_id,kind) VALUES($1,'article'),($2,'article')`,
+        [topic.rows[0].id, otherTopic.rows[0].id]
+      )
+
+      const exactTitle = await createPublishedArticle(ownerId, 'Nirwana')
+      const titleMatch = await createPublishedArticle(ownerId, 'Nirwana Stories')
+      const summaryMatch = await createPublishedArticle(ownerId, 'Stories from the Library')
+      const otherTopicMatch = await createPublishedArticle(ownerId, 'Nirwana Community')
+      const pollMatch = await createPublishedContent(ownerId, 'poll', 'Nirwana Poll')
+      const takenDownMatch = await createPublishedArticle(ownerId, 'Nirwana Taken Down')
+      const draftMatch = await client.query(
+        `INSERT INTO contents(owner_id,kind,status)
+         VALUES($1,'article','draft') RETURNING id`,
+        [ownerId]
+      )
+      await client.query(
+        `INSERT INTO content_revisions(content_id,revision_no,title,summary,body,state)
+         VALUES($1,1,'Nirwana Private Draft','Nirwana draft summary','Private draft body','published')`,
+        [draftMatch.rows[0].id]
+      )
+      await client.query(
+        `UPDATE contents SET status='takedown' WHERE id=$1`,
+        [takenDownMatch]
+      )
+      await client.query(
+        `UPDATE content_revisions SET summary='Nirwana appears in this summary'
+         WHERE content_id=$1`,
+        [summaryMatch]
+      )
+      await client.query(
+        `UPDATE contents
+         SET published_at=CASE id
+           WHEN $1 THEN now()-interval '5 days'
+           WHEN $2 THEN now()-interval '4 days'
+           WHEN $3 THEN now()-interval '1 day'
+           WHEN $4 THEN now()-interval '3 days'
+           WHEN $5 THEN now()
+         END
+         WHERE id=ANY($6::bigint[])`,
+        [exactTitle, titleMatch, summaryMatch, otherTopicMatch, pollMatch,
+          [exactTitle, titleMatch, summaryMatch, otherTopicMatch, pollMatch]]
+      )
+      await client.query(
+        `INSERT INTO content_topics(content_id,topic_id) VALUES($1,$3),($2,$4)`,
+        [exactTitle, otherTopicMatch, topic.rows[0].id, otherTopic.rows[0].id]
+      )
+
+      const relevant = await request('/api/search?q=Nirwana')
+      assert.equal(relevant.status, 200, JSON.stringify(relevant.body))
+      const relevantIds = relevant.body.data.map((item) => Number(item.id))
+      assert.equal(relevantIds[0], exactTitle)
+      assert.ok(relevantIds.includes(titleMatch))
+      assert.ok(relevantIds.includes(summaryMatch))
+      assert.equal(relevantIds.includes(otherTopicMatch), true)
+      assert.equal(relevantIds.includes(pollMatch), true)
+      assert.equal(relevantIds.includes(Number(draftMatch.rows[0].id)), false)
+      assert.equal(relevantIds.includes(takenDownMatch), false)
+
+      const recent = await request('/api/search?q=Nirwana&sort=recent')
+      assert.equal(recent.status, 200)
+      assert.equal(Number(recent.body.data[0].id), pollMatch)
+
+      const filteredTopic = await request(`/api/search?q=Nirwana&topicId=${topic.rows[0].id}`)
+      assert.equal(filteredTopic.status, 200)
+      assert.deepEqual(filteredTopic.body.data.map((item) => Number(item.id)), [exactTitle])
+
+      const filteredKind = await request('/api/search?q=Nirwana&kind=poll')
+      assert.equal(filteredKind.status, 200)
+      assert.deepEqual(filteredKind.body.data.map((item) => Number(item.id)), [pollMatch])
+
+      await client.query(
+        `WITH inserted AS (
+           INSERT INTO contents(owner_id,kind,status,published_at)
+           SELECT $1,'article','published',now()-make_interval(secs=>series.value)
+           FROM generate_series(1,21) AS series(value)
+           RETURNING id
+         )
+         INSERT INTO content_revisions(content_id,revision_no,title,summary,body,state)
+         SELECT id,1,'Search Pagination Marker','Pagination test summary','Pagination test body','published'
+         FROM inserted`,
+        [ownerId]
+      )
+      const firstPage = await request('/api/search?q=Pagination&page=1')
+      const secondPage = await request('/api/search?q=Pagination&page=2')
+      assert.equal(firstPage.status, 200)
+      assert.equal(firstPage.body.data.length, 20)
+      assert.equal(secondPage.status, 200)
+      assert.equal(secondPage.body.data.length, 1)
+      assert.equal(
+        new Set([...firstPage.body.data, ...secondPage.body.data].map((item) => Number(item.id))).size,
+        21
+      )
+
+      const noResults = await request('/api/search?q=NoMatchingSearchPhrase')
+      assert.equal(noResults.status, 200)
+      assert.deepEqual(noResults.body.data, [])
+
+      const emptyPage = await fetch(`${baseOrigin}/pencarian?q=NoMatchingSearchPhrase`)
+      const emptyPageHtml = await emptyPage.text()
+      assert.equal(emptyPage.status, 200)
+      assert.match(emptyPageHtml, /Tidak ada hasil untuk kata kunci ini/)
+      assert.match(emptyPageHtml, /Coba telusuri berdasarkan tema/)
+      assert.match(emptyPageHtml, /Search Topic Alpha/)
+
+      for (const invalidQuery of [
+        '/api/search?q=x',
+        '/api/search?q=Nirwana&kind=unknown',
+        '/api/search?q=Nirwana&topicId=0',
+        '/api/search?q=Nirwana&sort=oldest',
+        '/api/search?q=Nirwana&page=0'
+      ]) {
+        const invalid = await request(invalidQuery)
+        assert.equal(invalid.status, 422, `${invalidQuery}: ${JSON.stringify(invalid.body)}`)
+      }
+    })
+
     await t.test('admin activity log filters, exports, and flags repeated failed sign-ins', async () => {
       const anonymous = await request('/api/admin/audit')
       assert.equal(anonymous.status, 401)
@@ -1514,9 +1641,10 @@ test('moderation reports, authorization, takedowns, audit, and comments work end
       for (let attempt = 0; attempt < 5; attempt += 1) {
         const failedLogin = await request('/api/auth/login', {
           method: 'POST',
+          ip: '203.0.113.10',
           body: { login: `unknown-audit-user-${attempt}`, password: 'valid-length-test-password' }
         })
-        assert.equal(failedLogin.status, 401)
+        assert.equal(failedLogin.status, 401, JSON.stringify(failedLogin.body))
       }
 
       const currentDate = await client.query('SELECT current_date::text AS today')

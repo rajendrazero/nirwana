@@ -106,6 +106,13 @@
       "when": 1798316346019,
       "tag": "0014_discussion_stats_and_rate_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1798338834312,
+      "tag": "0015_search_indexes",
+      "breakpoints": true
     }
   ]
 }
