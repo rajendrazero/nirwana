@@ -80,6 +80,14 @@ Unggahan lama yang provider-nya `local` tetap dapat dibaca dan dihapus. Atur `NU
 
 Unggahan ditolak jika ClamAV `clamscan` tidak tersedia atau pemindai gagal. Pasang ClamAV dan perbarui basis data virus secara rutin pada host, atau atur `NUXT_CLAMSCAN_PATH` ke executable `clamscan` yang dipercaya. Tidak ada fallback yang melewati pemindaian. Gambar JPG, PNG, dan WebP dibatasi 5 MB dan ditulis ulang untuk membuang metadata; PDF dibatasi 10 MB.
 
+## Cadangan dan pemulihan
+
+Cadangan database dibuat dengan `pnpm db:backup-check`. Perintah ini mewajibkan `BACKUP_DATABASE_URL` dan `NUXT_BACKUP_ENCRYPTION_KEY` secara eksplisit; cadangan dienkripsi AES-256-GCM sebelum disimpan di direktori `backups/` (atau `BACKUP_DIRECTORY`). Kunci cadangan harus berupa base64 dari 32 byte acak, disimpan terpisah dari cadangan, dan jangan gunakan `NUXT_DATA_KEY` sebagai penggantinya. File plaintext sementara hanya berada pada direktori sementara privat dan dibersihkan setelah proses. File cadangan valid yang lebih tua dari 30 hari otomatis dirotasi setelah backup baru berhasil dibuat.
+
+Uji pemulihan dengan `pnpm db:restore-check <backup.dump.enc>`. `BACKUP_DATABASE_URL` harus menunjuk sumber backup, sedangkan `RESTORE_DATABASE_URL` wajib menunjuk PostgreSQL lokal dan database khusus yang namanya berakhir `_restore_check`, berbeda dari sumber. Skrip memeriksa database kosong dan menolak target yang sudah memiliki tabel, fungsi, tipe, schema tambahan, atau extension selain bawaan; skrip tidak memakai opsi pembersihan objek. Gunakan database uji terpisah yang memang dibuat khusus untuk pemulihan. Dekripsi dan validasi autentikasi dilakukan sebelum `pg_restore`, dan pemulihan dibungkus satu transaksi.
+
+Jalankan `pnpm test:backup` untuk menguji enkripsi, deteksi perubahan cadangan, rotasi, pembatasan target, dan dump/restore PostgreSQL sungguhan pada database lokal sementara. Penerapan ulang daftar akun terhapus setelah restore dan pencatatan audit pemulihan masih merupakan prasyarat operasional sebelum peluncuran.
+
 Sebelum mengerjakan apa pun, gunakan skill nirwana di .claude/skills/nirwana/SKILL.md.
 
 Check out the [deployment documentation](https://nuxt.com/docs/getting-started/deployment) for more information.

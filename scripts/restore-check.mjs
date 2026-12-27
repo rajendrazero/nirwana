@@ -1,21 +1,118 @@
-import fs from 'node:fs'
-import { spawnSync } from 'node:child_process'
+import fs from 'node:fs/promises'
+import { isAbsolute, resolve } from 'node:path'
+import pg from 'pg'
+import {
+  decodeBackupKey,
+  decryptBackup,
+  parseDatabaseUrl,
+  readEnvFile,
+  runPgTool,
+  withPrivateTempDirectory
+} from './backup-security.mjs'
 
-function readEnvFile(path) {
-  if (!fs.existsSync(path)) return {}
-  return Object.fromEntries(fs.readFileSync(path, 'utf8').split(/\r?\n/).filter((line) => line && !line.startsWith('#')).map((line) => {
-    const separator = line.indexOf('=')
-    return [line.slice(0, separator), line.slice(separator + 1)]
-  }))
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1'])
+
+function databaseIdentity(databaseUrl) {
+  return [
+    databaseUrl.hostname.toLowerCase(),
+    databaseUrl.port || '5432',
+    decodeURIComponent(databaseUrl.pathname.slice(1))
+  ].join(':')
 }
 
-const env = readEnvFile('.env')
-const databaseUrl = process.env.RESTORE_DATABASE_URL || env.RESTORE_DATABASE_URL
-if (!databaseUrl) throw new Error('RESTORE_DATABASE_URL is required')
+function validateRestoreTarget(databaseUrl) {
+  if (!LOCAL_HOSTS.has(databaseUrl.hostname.toLowerCase())) {
+    throw new Error('RESTORE_DATABASE_URL must point to a local PostgreSQL server')
+  }
+  const databaseName = decodeURIComponent(databaseUrl.pathname.slice(1))
+  if (!/^[A-Za-z0-9_]+_restore_check$/.test(databaseName)) {
+    throw new Error('RESTORE_DATABASE_URL must use a dedicated database ending in _restore_check')
+  }
+  return databaseName
+}
 
-const backup = process.argv[2]
-if (!backup || !fs.existsSync(backup)) throw new Error('Usage: pnpm db:restore-check <backup.dump>')
+async function assertEmptyRestoreTarget(databaseUrl) {
+  const client = new pg.Client({
+    connectionString: databaseUrl.toString(),
+    connectionTimeoutMillis: 5000
+  })
+  try {
+    await client.connect()
+    const result = await client.query(`
+      SELECT EXISTS (
+        SELECT 1
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid=c.relnamespace
+        WHERE n.nspname NOT IN ('pg_catalog','information_schema')
+          AND n.nspname NOT LIKE 'pg_toast%'
+          AND c.relkind IN ('r','p','v','m','S','f')
+        UNION ALL
+        SELECT 1
+        FROM pg_proc p
+        JOIN pg_namespace n ON n.oid=p.pronamespace
+        WHERE n.nspname NOT IN ('pg_catalog','information_schema')
+          AND n.nspname NOT LIKE 'pg_toast%'
+        UNION ALL
+        SELECT 1
+        FROM pg_type t
+        JOIN pg_namespace n ON n.oid=t.typnamespace
+        WHERE n.nspname NOT IN ('pg_catalog','information_schema')
+          AND n.nspname NOT LIKE 'pg_toast%'
+          AND t.typtype IN ('d','e')
+        UNION ALL
+        SELECT 1
+        FROM pg_namespace n
+        WHERE n.nspname NOT IN ('pg_catalog','information_schema','public')
+          AND n.nspname NOT LIKE 'pg_toast%'
+        UNION ALL
+        SELECT 1 FROM pg_extension WHERE extname <> 'plpgsql'
+      ) AS has_objects
+    `)
+    if (result.rows[0].has_objects) {
+      throw new Error('Restore target is not empty; refusing to overwrite database objects')
+    }
+  } finally {
+    await client.end().catch(() => {})
+  }
+}
 
-const result = spawnSync('pg_restore', ['--clean', '--if-exists', '--no-owner', '--no-acl', '--dbname', databaseUrl, backup], { stdio: 'inherit' })
-if (result.status !== 0) process.exit(result.status || 1)
-console.log(`Restore test selesai pada database terpisah: ${databaseUrl.replace(/:\/\/[^@]+@/, '://[credential]@')}`)
+try {
+  const backupArgument = process.argv[2]
+  if (!backupArgument) throw new Error('Usage: pnpm db:restore-check <backup.dump.enc>')
+  const backupPath = isAbsolute(backupArgument) ? backupArgument : resolve(backupArgument)
+  await fs.access(backupPath)
+
+  const env = await readEnvFile()
+  const targetValue = process.env.RESTORE_DATABASE_URL || env.RESTORE_DATABASE_URL
+  if (!targetValue) throw new Error('RESTORE_DATABASE_URL is required')
+  const targetUrl = parseDatabaseUrl(targetValue, 'RESTORE_DATABASE_URL')
+  const restoreDatabaseName = validateRestoreTarget(targetUrl)
+
+  const sourceValue = process.env.BACKUP_DATABASE_URL || env.BACKUP_DATABASE_URL
+  if (!sourceValue) throw new Error('BACKUP_DATABASE_URL is required to verify the restore target')
+  const sourceUrl = parseDatabaseUrl(sourceValue, 'BACKUP_DATABASE_URL')
+  if (databaseIdentity(sourceUrl) === databaseIdentity(targetUrl)) {
+    throw new Error('Restore target must be separate from BACKUP_DATABASE_URL')
+  }
+
+  const encryptionKey = decodeBackupKey(
+    process.env.NUXT_BACKUP_ENCRYPTION_KEY || env.NUXT_BACKUP_ENCRYPTION_KEY
+  )
+  await assertEmptyRestoreTarget(targetUrl)
+  await withPrivateTempDirectory('nirwana-restore-', async (temporaryDirectory) => {
+    const decryptedPath = resolve(temporaryDirectory, 'database.dump')
+    await decryptBackup(backupPath, decryptedPath, encryptionKey)
+    await runPgTool('pg_restore', [
+      '--no-owner',
+      '--no-acl',
+      '--exit-on-error',
+      '--single-transaction',
+      decryptedPath
+    ], targetUrl, temporaryDirectory)
+  })
+
+  console.log(`Restore check succeeded in local isolated database ${restoreDatabaseName}`)
+} catch (error) {
+  console.error(error instanceof Error ? error.message : 'Restore check failed')
+  process.exitCode = 1
+}
