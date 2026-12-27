@@ -1,5 +1,6 @@
 import { deleteAccountSchema } from '../../shared/schemas/index'
 import { writeAuditEntry } from '../utils/audit'
+import { purgePendingUploadDeletions, queueOwnedUploadDeletion } from '../services/upload.service'
 
 export default defineEventHandler((event) => defineApi(event, async () => {
   const auth = requireAuth(event)
@@ -16,6 +17,7 @@ export default defineEventHandler((event) => defineApi(event, async () => {
   }
   await withTransaction(async (client) => {
     await writeAuditEntry(event, client, auth.user.id, 'ACCOUNT_DELETE', 'user', null)
+    await queueOwnedUploadDeletion(client, auth.user.id)
     const identity = await client.query('SELECT actor_ref FROM actor_identities WHERE user_id=$1', [auth.user.id])
     if (identity.rows[0]) {
       await client.query(
@@ -27,6 +29,17 @@ export default defineEventHandler((event) => defineApi(event, async () => {
     await client.query('DELETE FROM users WHERE id = $1', [auth.user.id])
   })
 
+  let uploadsCleanupPending = false
+  try {
+    await purgePendingUploadDeletions(event)
+  } catch (error) {
+    console.error('Account deleted but uploaded files still need cleanup', {
+      userId: auth.user.id,
+      error: error instanceof Error ? error.message : 'UnknownError'
+    })
+    uploadsCleanupPending = true
+  }
+
   deleteCookie(event, 'nirwana_session', { path: '/' })
-  return success(event, { deleted: true })
+  return success(event, { deleted: true, uploadsCleanupPending })
 }))

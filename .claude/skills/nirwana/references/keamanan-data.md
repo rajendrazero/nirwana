@@ -37,7 +37,7 @@ Konsekuensi end-to-end: saat mendaftar, pengguna menerima kunci pemulihan. Jika 
 
 - Sesi dengan cookie HttpOnly, Secure, SameSite; daftar perangkat dan keluar dari semua perangkat.
 
-- Unggahan diperiksa jenis, ukuran, dan malware, serta dibuang metadata lokasinya.
+- Unggahan diverifikasi berdasarkan signature konten, dibatasi ukurannya, dipindai ClamAV tanpa fallback saat scanner gagal, serta gambar ditulis ulang agar metadata lokasi terhapus.
 
 - Pemindaian dependensi otomatis, uji penetrasi sebelum peluncuran kemudian minimal setahun sekali.
 
@@ -117,4 +117,3 @@ Akun biasa tidak diminta alamat. Alamat hanya diisi oleh pengguna yang dengan sa
 - Google Maps menerima data lokasi yang ditampilkan; hal ini disebut dalam persetujuan. Perlu akun penagihan Google Maps Platform, kunci API dibatasi per domain dan diberi batas kuota.
 
 - Peta gagal dimuat: alamat teks tetap dapat disimpan dan dibaca.
-

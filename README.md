@@ -72,6 +72,12 @@ yarn preview
 bun run preview
 ```
 
+## Unggahan aman
+
+Endpoint unggahan memerlukan sesi masuk dan menyimpan berkas di direktori privat, bukan di `public/`. Konfigurasikan `NUXT_UPLOADS_DIRECTORY` ke penyimpanan persisten yang dapat ditulis oleh proses aplikasi. Untuk beberapa instans, semua instans harus menggunakan penyimpanan bersama yang sama.
+
+Unggahan ditolak jika ClamAV `clamscan` tidak tersedia atau pemindai gagal. Pasang ClamAV dan perbarui basis data virus secara rutin pada host, atau atur `NUXT_CLAMSCAN_PATH` ke executable `clamscan` yang dipercaya. Tidak ada fallback yang melewati pemindaian. Gambar JPG, PNG, dan WebP dibatasi 5 MB dan ditulis ulang untuk membuang metadata; PDF dibatasi 10 MB.
+
 Sebelum mengerjakan apa pun, gunakan skill nirwana di .claude/skills/nirwana/SKILL.md.
 
 Check out the [deployment documentation](https://nuxt.com/docs/getting-started/deployment) for more information.

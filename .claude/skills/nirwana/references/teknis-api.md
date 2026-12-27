@@ -399,7 +399,7 @@ nirwana/
 | services/content.service.ts                                                         | getContent(id), getDraft(id), withdrawSubmission(id), takeDown(id, reason), countView(id)                                                                                                       | Melengkapi daur hidup konten                      |
 | services/chapter.service.ts                                                         | addChapter(id), saveChapterDraft(id, no, input), submitChapter(id, no), reviewChapter(id, no, input)                                                                                            | Bab novel                                         |
 | services/event.service.ts                                                           | saveEventDetails, saveCollabDetails, saveReportDetails                                                                                                                                          | Detail event, kerja sama, laporan                 |
-| services/upload.service.ts                                                          | uploadFile(file), scanFile(path), deleteFile(id)                                                                                                                                                | Unggahan dan pemindaian                           |
+| services/upload.service.ts                                                          | uploadFile(file), scanFile(path), deleteFile(id)                                                                                                                                                | Unggahan privat, sanitasi gambar, pemindaian, dan penghapusan berkas |
 | services/topic.service.ts                                                           | listTopics(), createTopic(input), updateTopic(id, input), deleteTopic(id)                                                                                                                       | Tema dan subtema                                  |
 | services/moderation.service.ts                                                      | createReport(target, input), listReports(), decideReport(id, input)                                                                                                                             | Laporan dan moderasi                              |
 | services/admin.service.ts                                                           | listUsers(q), listRoles(), saveRole(input), assignRole(userId, roleId), reapplyRole(roleId), listAudit(filter)                                                                                  | Pengguna, level operator, log                     |
@@ -585,7 +585,8 @@ POST /api/contents/10/review
 | PUT /api/me                     | AKN-02    | profil                  | profil                |
 | PUT /api/me/settings            | Pemilik   | theme, locale, fontSize | settings              |
 | POST /api/me/export             | Pemilik   | password                | expiresAt             |
-| POST /api/uploads               | Masuk     | multipart file          | id, path              |
+| POST /api/uploads               | Masuk     | multipart file (JPG/PNG/WebP maks. 5 MB; PDF maks. 10 MB) | id, path |
+| GET /api/uploads/:id            | Pemilik/konten terbit | -                       | Berkas terverifikasi |
 
 ## Konten \[rencana\]
 
@@ -619,4 +620,3 @@ POST /api/contents/10/review
 | GET /api/admin/audit                 | Admin           | filter                     | log                   |
 | GET /api/search                      | Publik          | q, kind, topic, sort, page | hasil                 |
 | GET /api/policies/:code              | Publik          | locale                     | version, body         |
-

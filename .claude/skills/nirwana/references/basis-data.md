@@ -62,7 +62,8 @@ Skema final terdiri atas 57 tabel. Tabel layanan pendukung (statistik baca, kebi
 | collab_details            | content_id, collab_type, organizer, public_contact, valid_until                                           | (content_id)                                              | content_id ke contents                                                         |
 | report_details            | content_id, event_id, activity_date                                                                       | (content_id)                                              | content_id ke contents; event_id ke event_details                              |
 | files                     | id, owner_id, path, mime, size_bytes                                                                      | (id); (path)                                              | owner_id ke users                                                              |
-| content_files             | content_id, file_id, role, alt_text                                                                       | (content_id, file_id)                                     | content_id ke contents; file_id ke files                                       |
+| upload_deletions          | id, path, created_at                                                                                      | (id); (path)                                     | Antrean penghapusan fisik berkas setelah metadata akun dihapus                  |
+| content_files             | content_id, file_id, role, alt_text                                                                       | (content_id, file_id)                            | content_id ke contents; file_id ke files                                       |
 | user_avatars              | user_id, file_id                                                                                          | (user_id); (file_id)                                      | user_id ke users; file_id ke files                                             |
 | poll_details              | content_id, description, ends_at                                                                          | (content_id)                                              | content_id ke contents                                                         |
 | poll_options              | poll_id, option_no, label                                                                                 | (poll_id, option_no); (poll_id, label)                    | poll_id ke poll_details                                                        |
@@ -108,4 +109,3 @@ Skema final terdiri atas 57 tabel. Tabel layanan pendukung (statistik baca, kebi
 ![gambar](media/image46.png)
 
 *Gambar 44. ERD Log (kolom tebal: kunci utama)*
-

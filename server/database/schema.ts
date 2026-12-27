@@ -223,6 +223,40 @@ export const contentRevisions = pgTable('content_revisions', {
     .where(sql`${table.state} = 'published'`)
 ])
 
+export const files = pgTable('files', {
+id: uuid('id').defaultRandom().primaryKey(),
+ownerId: bigint('owner_id', { mode: 'number' }).notNull().references(() => users.id, { onDelete: 'cascade' }),
+path: text('path').notNull().unique(),
+mime: varchar('mime', { length: 100 }).notNull(),
+sizeBytes: bigint('size_bytes', { mode: 'number' }).notNull(),
+createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+}, (table) => [
+index('files_owner_created_idx').on(table.ownerId, table.createdAt)
+])
+
+export const contentFiles = pgTable('content_files', {
+contentId: bigint('content_id', { mode: 'number' }).notNull().references(() => contents.id, { onDelete: 'cascade' }),
+fileId: uuid('file_id').notNull().references(() => files.id, { onDelete: 'cascade' }),
+role: varchar('role', { length: 30 }).notNull(),
+altText: text('alt_text')
+}, (table) => [
+primaryKey({ columns: [table.contentId, table.fileId] }),
+index('content_files_file_idx').on(table.fileId)
+])
+
+export const userAvatars = pgTable('user_avatars', {
+userId: bigint('user_id', { mode: 'number' }).primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+fileId: uuid('file_id').notNull().unique().references(() => files.id, { onDelete: 'cascade' })
+})
+
+export const uploadDeletions = pgTable('upload_deletions', {
+id: uuid('id').defaultRandom().primaryKey(),
+path: text('path').notNull().unique(),
+createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+}, (table) => [
+index('upload_deletions_created_idx').on(table.createdAt)
+])
+
 export const contentRevisionMetadata = pgTable('content_revision_metadata', {
   contentId: bigint('content_id', { mode: 'number' }).notNull(),
   revisionNo: integer('revision_no').notNull(),

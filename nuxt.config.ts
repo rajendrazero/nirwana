@@ -48,6 +48,8 @@ export default defineNuxtConfig({
     databaseUrl: '',
     dataKey: '',
     adminEmail: '',
+    uploadsDirectory: '.data/uploads',
+    clamscanPath: 'clamscan',
     smtpHost: '',
     smtpPort: 0,
     smtpSecure: false,
@@ -61,11 +63,22 @@ export default defineNuxtConfig({
   },
   nitro: {
     errorHandler: './server/error-handler.ts',
+    routeRules: {
+      '/api/uploads': {
+        security: {
+          xssValidator: false,
+          requestSizeLimiter: {
+            maxUploadFileRequestInBytes: 10 * 1024 * 1024 + 64 * 1024 + 1
+          }
+        }
+      }
+    },
     imports: { dirs: ['server/services'] },
     experimental: { tasks: true },
     scheduledTasks: {
       '0 3 * * *': ['retention'],
-      '*/5 * * * *': ['moderation-notifications']
+      '*/5 * * * *': ['moderation-notifications'],
+      '*/15 * * * *': ['purge-files']
     }
   }
 })
